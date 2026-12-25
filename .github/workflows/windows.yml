@@ -70,7 +70,7 @@ jobs:
       - name: Update, installed and portable
         if: always()
         shell: bash
-        run: node tests/e2e/update.mjs "C:\Apps\Dev Clips" dist/win-unpacked dist/DevClips-Portable.exe shots/update
+        run: node tests/e2e/update.mjs "C:\Apps\Dev Clips" dist/win-unpacked dist/DevClips-Portable.exe shots/update dist/DevClips-Setup.exe
       - name: Files for the updates
         run: node vendor/updater/pack.mjs release --config update.config.json --folder dist/win-unpacked --portable dist/DevClips-Portable.exe --notes docs/RELEASE_NOTES.md --out dist/update
       - uses: actions/upload-artifact@v4

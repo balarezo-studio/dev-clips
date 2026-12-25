@@ -16,7 +16,7 @@
     "test": "vitest run",
     "e2e": "node tests/e2e/run.mjs",
     "ffmpeg": "node scripts/get-ffmpeg.mjs",
-    "dist": "npm run legal && electron-vite build && electron-builder --win --x64"
+    "dist": "npm run legal && electron-vite build && electron-builder --win --x64 && node scripts/after-dist.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

@@ -259,12 +259,14 @@ async function recording() {
   await shot('home-mic');
   await showGame();
   const bar = await startRecording(/^MyGame/);
+  const began = Date.now();
   await bar.waitForTimeout(2500);
   if (process.platform === 'win32') press('F9'); else await bar.getByRole('button', { name: 'Mark' }).click();
   await bar.waitForTimeout(500);
   await bar.screenshot({ path: join(shots, 'bar.png'), omitBackground: true });
   await bar.waitForTimeout(3000);
   if (process.platform === 'win32') press('F10'); else await bar.getByRole('button', { name: /Stop/ }).click();
+  const lasted = (Date.now() - began) / 1000;
   await page.getByTestId('strip').waitFor({ timeout: 30_000 });
   await closeGame();
   check('the recording opens in the editor', (await page.locator('.piece').count()) === 1);
@@ -274,7 +276,7 @@ async function recording() {
   const folder = readdirSync(join(work, 'Dev Clips', 'Library')).sort().at(-1);
   const raw = readdirSync(join(work, 'Dev Clips', 'Library', folder)).find((f) => f.startsWith('video.'));
   const rec = info(join(work, 'Dev Clips', 'Library', folder, raw));
-  check('the recording has the right length', rec.seconds > 5 && rec.seconds < 9, `${rec.seconds} s, ${/Video: (\w+)/.exec(rec.text)?.[1]}, ${/([\d.]+) fps/.exec(rec.text)?.[1] ?? '?'} fps`);
+  check('the recording has the right length', Math.abs(rec.seconds - lasted) < 1.5, `${rec.seconds} s of ${lasted.toFixed(1)}, ${/Video: (\w+)/.exec(rec.text)?.[1]}, ${/([\d.]+) fps/.exec(rec.text)?.[1] ?? '?'} fps`);
   await button('Export').click();
   await page.getByRole('radio', { name: /^Light Always/ }).click();
   await page.getByRole('switch', { name: /Cover/ }).click();

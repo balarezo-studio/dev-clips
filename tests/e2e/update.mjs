@@ -1,6 +1,6 @@
 /**
  * Windows only. The real updater, the real app and a server that plays the part of GitHub.
- * Usage: node tests/e2e/update.mjs <folder of the installed app> <the unpacked app> <portable.exe> <folder for pictures>
+ * Usage: node tests/e2e/update.mjs <folder of the installed app> <the unpacked app> <portable.exe> <folder for pictures> <setup.exe>
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -11,11 +11,12 @@ import { join, resolve } from 'node:path';
 
 const { _electron, chromium } = createRequire(import.meta.url)('playwright-core');
 const root = resolve(import.meta.dirname, '../..');
-const [installed, unpacked, portable, shots] = process.argv.slice(2).map((p) => resolve(p));
+const [chosen, unpacked, portable, shots, setup] = process.argv.slice(2).map((p) => resolve(p));
 const config = join(root, 'update.config.json'), { uninstallKey, repo } = JSON.parse(readFileSync(config, 'utf8'));
 const work = mkdtempSync(join(tmpdir(), 'dev clips update '));
 mkdirSync(shots, { recursive: true });
 
+let installed = chosen, hive = 'HKCU';
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : `  (${detail})`}`); };
 const until = async (test, ms = 60_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 250))) { try { if (await test()) return true; } catch { /* not yet */ } } return false; };
@@ -47,7 +48,7 @@ const env = { ...process.env, CLIP_TEST: join(work, 'clips'), STUDIO_UPDATER_TES
 const running = () => execFileSync('powershell.exe', ['-NoProfile', '-Command', "(Get-Process 'Dev Clips' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Measure-Object).Count"], { encoding: 'utf8' }).trim() !== '0';
 const closeAll = async () => { execFileSync('powershell.exe', ['-NoProfile', '-Command', "Get-Process 'Dev Clips' -ErrorAction SilentlyContinue | Stop-Process -Force"]); await until(() => !running(), 15_000); };
 const version = () => JSON.parse(readFileSync(join(installed, 'updater.json'), 'utf8')).version;
-const windowsVersion = () => /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(execFileSync('reg', ['query', `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${uninstallKey}`, '/v', 'DisplayVersion'], { encoding: 'utf8' }))?.[1];
+const windowsVersion = () => /DisplayVersion\s+REG_SZ\s+(\S+)/.exec(execFileSync('reg', ['query', `${hive}\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${uninstallKey}`, '/v', 'DisplayVersion'], { encoding: 'utf8' }))?.[1];
 const openInstalled = async () => { const app = await _electron.launch({ executablePath: join(installed, 'Dev Clips.exe'), args: ['--mute-audio'], env, colorScheme: null }); return { app, page: await app.firstWindow() }; };
 
 /** Settings, Check for updates, Install. */
@@ -119,6 +120,21 @@ try {
   check('and opens again', await until(running, 120_000));
   await closeAll();
 } catch (error) { check('the portable: the run finishes', false, error.message); await closeAll(); }
+
+try {
+  // For every user of the computer: another folder and another place in the registry.
+  installed = join(process.env.ProgramFiles, 'Dev Clips everyone'); hive = 'HKLM';
+  execFileSync(setup, ['/S', '/allusers', `/D=${installed}`], { windowsVerbatimArguments: true });
+  const old = version(), wanted = old.replace(/\d+$/, '7');
+  check('installed for everyone, Windows shows it', windowsVersion() === old, windowsVersion());
+  feed = makeFeed(wanted);
+  const { page } = await openInstalled();
+  await install(page, wanted, 'everyone');
+  await page.getByRole('button', { name: 'Restart now' }).click();
+  check('and it updates too', await until(() => version() === wanted), version());
+  check('Windows shows the new version', await until(() => windowsVersion() === wanted, 10_000), windowsVersion());
+  await closeAll();
+} catch (error) { check('for everyone: the run finishes', false, error.message); await closeAll(); }
 
 const log = join(process.env.LOCALAPPDATA ?? '', 'Balarezo Studio', 'Updates', 'dev-clips', 'updates.log');
 if (failed && existsSync(log)) console.log(readFileSync(log, 'utf8').slice(-4000));
