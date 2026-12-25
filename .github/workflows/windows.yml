@@ -51,6 +51,15 @@ jobs:
         shell: bash
         run: node tests/e2e/run.mjs replay "Test clip.mp4" shots/replay
         env: { DEV_CLIPS_EXE: 'C:\Apps\Dev Clips\Dev Clips.exe' }
+      - name: The portable opens
+        shell: pwsh
+        run: |
+          Start-Process dist/DevClips-Portable.exe
+          $end = (Get-Date).AddSeconds(90)
+          do { Start-Sleep 2; $window = Get-Process 'Dev Clips' -ErrorAction SilentlyContinue | Where-Object MainWindowTitle } until ($window -or (Get-Date) -gt $end)
+          if (-not $window) { throw 'The portable shows no window' }
+          "Window: $($window.MainWindowTitle)"
+          $window | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: shots, retention-days: 7 }

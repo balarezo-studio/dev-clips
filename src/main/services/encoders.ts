@@ -19,12 +19,12 @@ export class EncoderList {
 
   constructor(private readonly ffmpeg: Ffmpeg, private readonly platform: NodeJS.Platform) {}
 
-  /** Tries each one with a few frames, once per run of the app. */
+  /** Tries each one with a few frames, once per run of the app. Most computers lack some of them. */
   available(): Promise<Encoder[]> {
     this.working ??= (async () => {
       const candidates = ENCODERS.filter((e) => this.platform === 'win32' || !e.windowsOnly);
       const checks = await Promise.all(candidates.map((e) =>
-        this.ffmpeg.run(['-f', 'lavfi', '-i', 'color=c=gray:s=640x360:r=30:d=0.2', '-pix_fmt', 'yuv420p', ...e.args(1000, 30), '-f', 'null', '-']).then(() => true, () => false)));
+        this.ffmpeg.run(['-f', 'lavfi', '-i', 'color=c=gray:s=640x360:r=30:d=0.2', '-pix_fmt', 'yuv420p', ...e.args(1000, 30), '-f', 'null', '-'], { trial: true }).then(() => true, () => false)));
       const found = candidates.filter((_, i) => checks[i]);
       log('info', `Video encoders: ${found.map((e) => e.name).join(', ')}`);
       return found;

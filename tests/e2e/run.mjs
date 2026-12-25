@@ -44,6 +44,8 @@ const shot = async (name) => { await page.waitForTimeout(350); await page.screen
 const button = (name) => page.getByRole('button', { name, exact: true });
 const at = async (testId, x, y) => { const b = await page.getByTestId(testId).boundingBox(); return [b.x + b.width * x, b.y + b.height * y]; };
 const dragOn = async (testId, a, b) => { const [x1, y1] = await at(testId, ...a), [x2, y2] = await at(testId, ...b); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 4 }); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up(); };
+/** Presses a key for the whole system, as a player does with the game in front. Only Windows is worth testing here. */
+const press = (key) => execFileSync('powershell.exe', ['-NoProfile', '-Sta', '-Command', `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{${key}}')`]);
 const exported = () => readdirSync(join(work, 'Dev Clips')).filter((f) => f.endsWith('.mp4')).map((f) => join(work, 'Dev Clips', f));
 const exportNow = async () => { const before = new Set(exported()); await button('Export and copy').click(); await page.locator('.done').waitFor({ timeout: 170_000 }); return exported().find((f) => !before.has(f)); };
 
@@ -178,11 +180,11 @@ async function recording() {
   await showGame();
   const bar = await startRecording(/^MyGame/);
   await bar.waitForTimeout(2500);
-  await bar.getByRole('button', { name: 'Mark' }).click();
+  if (process.platform === 'win32') press('F9'); else await bar.getByRole('button', { name: 'Mark' }).click();
   await bar.waitForTimeout(500);
   await bar.screenshot({ path: join(shots, 'bar.png'), omitBackground: true });
   await bar.waitForTimeout(3000);
-  await bar.getByRole('button', { name: /Stop/ }).click();
+  if (process.platform === 'win32') press('F10'); else await bar.getByRole('button', { name: /Stop/ }).click();
   await page.getByTestId('strip').waitFor({ timeout: 30_000 });
   await closeGame();
   check('the recording opens in the editor', (await page.locator('.piece').count()) === 1);

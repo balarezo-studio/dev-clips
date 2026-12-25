@@ -6,14 +6,14 @@ export class FfmpegError extends Error {
   constructor(readonly output: string, readonly code: number | null) { super(`FFmpeg stopped with code ${code}`); }
 }
 
-export interface RunOptions { signal?: AbortSignal; onSeconds?: (done: number, speed: number) => void; cwd?: string }
+export interface RunOptions { signal?: AbortSignal; onSeconds?: (done: number, speed: number) => void; cwd?: string; /** The caller expects it may fail: one line in the log is enough. */ trial?: boolean }
 
 export interface MediaInfo { seconds: number; width: number; height: number; fps: number; videoCodec: string; pixelFormat: string; audioCodec: string | null }
 
 export class Ffmpeg {
   constructor(readonly path: string) {}
 
-  run(args: string[], { signal, onSeconds, cwd }: RunOptions = {}): Promise<string> {
+  run(args: string[], { signal, onSeconds, cwd, trial }: RunOptions = {}): Promise<string> {
     return new Promise((resolve, reject) => {
       const child = spawn(this.path, ['-hide_banner', '-nostdin', '-y', ...(onSeconds ? ['-progress', 'pipe:1', '-nostats'] : []), ...args], { windowsHide: true, signal, cwd });
       let output = '';
@@ -26,7 +26,7 @@ export class Ffmpeg {
       child.on('error', reject);
       child.on('close', (code) => {
         if (code === 0) return resolve(output);
-        if (!signal?.aborted) log('error', `ffmpeg ${args.join(' ')}`, output.slice(-3000));
+        if (!signal?.aborted && !trial) log('error', `ffmpeg ${args.join(' ')}`, output.slice(-3000));
         reject(new FfmpegError(output, code));
       });
     });
