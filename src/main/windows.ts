@@ -7,7 +7,7 @@ const TITLE_BAR = 46;
 const BAR = { width: 640, height: 150 };
 
 const webPreferences = { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-  // The spell checker downloads dictionaries. This app never goes online.
+  // The spell checker downloads dictionaries. The windows never go online.
   spellcheck: false };
 
 function load(window: BrowserWindow, page: 'index' | 'bar'): void {

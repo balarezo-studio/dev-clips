@@ -8,6 +8,7 @@ import { lastSegments } from '../../src/main/services/replay';
 import { clampFraming, createProject, framingRect, tagLabel, upgrade, type Project, type Source } from '@core/model';
 import { musicOf, SONGS } from '@core/music';
 import { lowerBitrate, planEncoding, planLevels } from '@core/quality';
+import { isNewer, readRelease } from '@core/update';
 import { reportHtml } from '@core/report';
 import { clipLength, clipTimeOfSource, holdLength, locate, stepFrames, visibleNotes, lanes, playedTime, spanOf } from '@core/timeline';
 
@@ -216,5 +217,27 @@ describe('text', () => {
   it('makes names Windows accepts', () => {
     expect(safeFileName('a/b:c? ')).toBe('a b c'); expect(safeFileName('CON')).toBe('Clip CON'); expect(safeFileName('...')).toBe('Clip');
     expect(uniqueName('Clip', (n) => n === 'Clip')).toBe('Clip (2)');
+  });
+});
+
+describe('updates', () => {
+  const site = 'https://github.com/balarezo-studio/dev-clips';
+  const file = 'DevClips-Setup.exe';
+  const asset = { name: file, size: 10, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: `${site}/releases/download/v0.4.0/${file}` };
+  const read = (over: object) => readRelease({ tag_name: 'v0.4.0', assets: [{ ...asset, ...over }] }, file, site);
+  it('compares versions as numbers', () => {
+    expect(isNewer('0.10.0', '0.9.1')).toBe(true);
+    expect(isNewer('v1.0.0', '0.9.9')).toBe(true);
+    expect([isNewer('0.3.0', '0.3.0'), isNewer('0.2.9', '0.3.0'), isNewer('0.4.0-beta', '0.3.0'), isNewer('', '0.3.0')]).toEqual([false, false, false, false]);
+  });
+  it('reads the file, its size and its fingerprint', () => {
+    expect(read({})).toEqual({ version: '0.4.0', page: `${site}/releases/tag/v0.4.0`, file: { url: asset.browser_download_url, bytes: 10, sha256: 'a'.repeat(64) } });
+  });
+  it('refuses a file that cannot be checked or comes from another place', () => {
+    expect(() => read({ digest: null })).toThrow();
+    expect(() => read({ size: 0 })).toThrow();
+    expect(() => read({ name: 'Other.exe' })).toThrow();
+    expect(() => read({ browser_download_url: 'https://example.com/DevClips-Setup.exe' })).toThrow();
+    expect(() => readRelease({ message: 'Not Found' }, file, site)).toThrow();
   });
 });

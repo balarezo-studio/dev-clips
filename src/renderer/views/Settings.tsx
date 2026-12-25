@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { Shortcuts } from '@shared/api';
 import { StatusBar } from '../components/Shell';
 import { Sidebar } from '../components/Sidebar';
-import { Button, Key, Segmented } from '../components/ui';
+import { UpdateActions, updateText } from '../components/UpdateCard';
+import { Button, Key, Segmented, Toggle } from '../components/ui';
 import { call } from '../lib/bridge';
 import { useStore } from '../lib/store';
 import type { App } from '../state/app';
@@ -23,7 +24,7 @@ export function shortcutFrom(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'alt
 }
 
 export function SettingsView({ app }: { app: App }) {
-  const { settings, info } = useStore(app);
+  const { settings, info, update } = useStore(app);
   const [listening, setListening] = useState<keyof Shortcuts | null>(null);
   const [hint, setHint] = useState('');
   const choose = (id: keyof Shortcuts, event: React.KeyboardEvent) => {
@@ -51,6 +52,12 @@ export function SettingsView({ app }: { app: App }) {
             <h2>Recording</h2>
             <div className="row"><div className="grow"><b>Smoothness</b><small>60 for games, 30 for older computers</small></div><Segmented label="Frames per second" value={settings.fps} options={[{ value: 30, text: '30 fps' }, { value: 60, text: '60 fps' }]} onChange={(fps) => void app.change({ fps })} /></div>
             <div className="row"><div className="grow"><b>Folder</b><small className="path">{info.clipsFolder}</small></div><Button icon="folder" onClick={() => void call('open:clips')}>Open folder</Button></div>
+          </div>
+          <div className="panel settings">
+            <h2>Updates</h2>
+            <div className="row"><div className="grow"><b>Version {info.version}</b><small role="status">{updateText(update)}</small></div><UpdateActions update={update} />
+              {!['available', 'failed'].includes(update.step) && <Button disabled={['checking', 'downloading', 'verifying', 'restarting'].includes(update.step)} onClick={() => void call('update:check')}>Check for updates</Button>}</div>
+            <Toggle title="Check for updates when the app opens" detail="Only asks GitHub for the latest version. Your files and data never leave your computer." on={settings.checkUpdates} onChange={(checkUpdates) => void app.change({ checkUpdates })} />
           </div>
           <div className="panel settings">
             <h2>About</h2>

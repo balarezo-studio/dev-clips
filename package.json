@@ -1,7 +1,7 @@
 {
   "name": "dev-clips",
   "productName": "Dev Clips",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Record, cut, annotate and share short clips.",
   "author": "Balarezo Studio S.A.C.",
   "private": true,

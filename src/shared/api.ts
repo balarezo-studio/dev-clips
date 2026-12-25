@@ -16,6 +16,8 @@ export interface Settings {
   microphone: boolean;
   micDeviceId: string | null;
   level: LevelId;
+  /** Asks GitHub for a new version when the app opens. */
+  checkUpdates: boolean;
   /** The last clip info typed, offered in the next clip. */
   info: Pick<ClipInfo, 'project' | 'build' | 'author'>;
 }
@@ -29,6 +31,13 @@ export interface BarState { startedAt: number; mic: 'none' | 'on' | 'muted'; lev
 export interface ExportRequest { id: string; level: LevelId; sound: ExportSound; /** Graphics and notes. */ notes: boolean; cover: boolean; overlays: ArrayBuffer[] }
 export interface ExportResult { path: string; name: string; bytes: number; seconds: number; level: LevelId; encoding: Encoding; copied: boolean }
 export interface Progress { task: 'export' | 'import'; ratio: number; secondsLeft: number | null; step: string }
+export type UpdateState =
+  | { step: 'idle' | 'latest' | 'unreachable' }
+  | { step: 'checking'; automatic: boolean }
+  /** Manual: this copy cannot replace itself, so the person downloads the new one. */
+  | { step: 'available'; version: string; manual: boolean }
+  | { step: 'downloading'; version: string; ratio: number }
+  | { step: 'verifying' | 'restarting' | 'failed'; version: string };
 export interface AppInfo { name: string; version: string; platform: string; clipsFolder: string }
 
 /** Channel name -> function signature. */
@@ -63,6 +72,11 @@ export interface Requests {
   'export:reveal': (path: string) => void;
   'image:copy': (png: ArrayBuffer) => void;
   'notes:export': (id: string, images: ArrayBuffer[]) => string;
+  'update:state': () => UpdateState;
+  'update:check': () => void;
+  'update:install': () => void;
+  /** Opens the page of the release in the browser. */
+  'update:page': () => void;
   'open:clips': () => void;
   'open:logs': () => void;
 }
@@ -73,6 +87,7 @@ export interface Events {
   'bar:state': BarState;
   'progress': Progress;
   'clips:changed': null;
+  'update': UpdateState;
 }
 
 /** Renderer -> main, no answer needed. */

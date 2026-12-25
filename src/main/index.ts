@@ -14,6 +14,7 @@ import { registerScheme, serveMedia } from './services/media';
 import { exportNoteList } from './services/noteList';
 import { Recorder } from './services/recorder';
 import { SettingsStore } from './services/settings';
+import { GITHUB, installKind, Updater } from './services/updater';
 import { applyTheme, createBarWindow, createMainWindow, refreshCaptionButtons } from './windows';
 
 const testFolder = process.env['CLIP_TEST'];
@@ -21,8 +22,8 @@ if (testFolder) app.setPath('userData', join(testFolder, 'user'));
 else app.setPath('userData', join(app.getPath('appData'), APP_ID));
 
 registerScheme();
-// Everything runs on this computer: no background downloads.
-// Nothing here needs the internet. With no names to resolve, no part of Chromium can go online either.
+// The windows never go online: with no names to resolve, no part of Chromium can.
+// Only services/updater.ts asks GitHub for a new version, and it does not use Chromium.
 app.commandLine.appendSwitch('no-proxy-server');
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
 app.commandLine.appendSwitch('disable-component-update');
@@ -67,6 +68,17 @@ function start(): void {
     showBar: (display) => { bar = createBarWindow(display); },
     hideBar: () => { bar?.destroy(); bar = null; main?.restore(); main?.show(); main?.focus(); },
     barState: (state) => { send(bar, 'bar:state', state); send(main, 'bar:state', state); },
+  });
+
+  const portable = process.env['PORTABLE_EXECUTABLE_FILE'];
+  const testSite = testFolder && process.env['CLIP_TEST_UPDATES'];
+  const updater = new Updater({
+    version: APP_VERSION, portable,
+    kind: installKind(app.isPackaged, app.getPath('exe'), portable),
+    folder: join(app.getPath('userData'), 'update'),
+    feed: testSite ? { latest: `${testSite}/latest`, site: testSite } : GITHUB,
+    changed: (state) => send(main, 'update', state),
+    close: () => { app.releaseSingleInstanceLock(); app.quit(); },
   });
 
   applyTheme(settings.get().theme, null);
@@ -124,6 +136,11 @@ function start(): void {
     'export:reveal': (path) => { if (path.startsWith(library.folder)) shell.showItemInFolder(path); },
     'image:copy': (png) => copyImageToClipboard(png),
     'notes:export': (id, images) => exportNoteList(library, id, images),
+    'update:state': () => updater.state,
+    'update:check': () => updater.check(false),
+    // Closing in the middle of a recording or an export would lose it.
+    'update:install': () => { if (!recorder.active) void updater.install(); },
+    'update:page': () => shell.openExternal(updater.page),
     'open:clips': () => { void shell.openPath(library.folder); },
     'open:logs': () => { void shell.openPath(join(app.getPath('userData'), 'logs')); },
   }, () => [main, bar].filter((w) => w !== null && !w.isDestroyed()) as BrowserWindow[]);
@@ -136,6 +153,10 @@ function start(): void {
   });
   main.on('closed', () => { exporter.cancel(); app.quit(); });
   app.on('second-instance', () => { if (main?.isMinimized()) main.restore(); main?.focus(); });
+
+  void updater.clean();
+  // Tests do not depend on what is published.
+  if (settings.get().checkUpdates && (!testFolder || testSite)) void updater.check(true);
 
   void library.recover().then((count) => { if (count) { log('info', `Recovered ${count} recordings`); send(main, 'clips:changed', null); } });
 }

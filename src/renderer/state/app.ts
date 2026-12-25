@@ -1,7 +1,7 @@
 /** What the whole app knows: the current view, settings, clips, progress and the last problem. */
 import type { ExportSound } from '@core/exportPlan';
 import type { LevelId } from '@core/quality';
-import type { AppInfo, BarState, CaptureSource, ClipSummary, ExportResult, Progress, Settings } from '@shared/api';
+import type { AppInfo, BarState, CaptureSource, ClipSummary, ExportResult, Progress, Settings, UpdateState } from '@shared/api';
 import { call, messageOf, on } from '../lib/bridge';
 import { record } from '../lib/capture';
 import { Store } from '../lib/store';
@@ -18,13 +18,17 @@ interface AppState {
   progress: Progress | null;
   recording: BarState | null;
   problem: string | null;
+  update: UpdateState;
+  /** The card was closed. It comes back the next time the app opens. */
+  updateClosed: boolean;
   notice: { text: string; path: string } | null;
 }
 
 export class App extends Store<AppState> {
   static async load(): Promise<App> {
-    const [info, settings, clips] = await Promise.all([call('app:info'), call('settings:get'), call('clips:list')]);
-    const app = new App({ view: { name: 'home' }, info, settings, clips, editor: null, progress: null, recording: null, problem: null, notice: null });
+    const [info, settings, clips, update] = await Promise.all([call('app:info'), call('settings:get'), call('clips:list'), call('update:state')]);
+    const app = new App({ view: { name: 'home' }, info, settings, clips, editor: null, progress: null, recording: null, problem: null, notice: null, update, updateClosed: false });
+    on('update', (state) => app.set({ update: state }));
     on('progress', (progress) => app.set({ progress }));
     on('bar:state', (recording) => app.set({ recording }));
     on('clips:changed', () => void app.refreshClips());

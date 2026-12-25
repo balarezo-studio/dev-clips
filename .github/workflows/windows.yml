@@ -60,6 +60,14 @@ jobs:
           if (-not $window) { throw 'The portable shows no window' }
           "Window: $($window.MainWindowTitle)"
           $window | Stop-Process
+      - name: The portable updates itself
+        if: always()
+        shell: bash
+        run: node tests/e2e/update.mjs portable dist/DevClips-Portable.exe dist/DevClips-Portable.exe shots/update
+      - name: The installed app updates itself
+        if: always()
+        shell: bash
+        run: node tests/e2e/update.mjs installed "C:\Apps\Dev Clips\Dev Clips.exe" dist/DevClips-Setup.exe shots/update-installed
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: shots, retention-days: 7 }

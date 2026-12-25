@@ -28,4 +28,6 @@ nsis:
   deleteAppDataOnUninstall: false
 portable:
   artifactName: DevClips-Portable.${ext}
+  # Its own folder for each run: with a fixed one, opening it twice deletes files of the copy that is open.
+  unpackDirName: true
 publish: null

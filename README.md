@@ -24,8 +24,9 @@ A free Windows app for game developers by **Balarezo Studio**: record your game,
 - **Clip info:** project, build, who recorded it, computer, resolution and date, on an optional cover.
 - **Frame counter** to measure an attack or a jump.
 - **Export** in five sizes, from Extra light (always under 10 MB) to Extra high. The file is copied, ready for Ctrl+V. **No sound** exports only the picture.
+- **Updates:** a card says when there is a new version, and one click installs it. It works in the installed app and in the portable.
 
-Everything stays on your computer. There is no account, no upload and no tracking.
+Everything stays on your computer. The app only connects to GitHub, to look for a new version, and you can turn that off. There is no account, no upload and no tracking.
 
 ## Keys
 | While you record | | In the editor | |

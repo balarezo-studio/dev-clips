@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { rename } from '@core/commands';
 import { Shell } from './components/Shell';
+import { UpdateCard } from './components/UpdateCard';
 import { useStore } from './lib/store';
 import { App } from './state/app';
 import type { EditorSession } from './state/editor';
@@ -19,6 +20,7 @@ function Root({ app }: { app: App }) {
   return (
     <Shell app={app}>
       {view.name === 'clips' ? <Clips app={app} /> : view.name === 'settings' ? <SettingsView app={app} /> : view.name === 'recording' ? <Recording app={app} /> : <Home app={app} />}
+      {(view.name === 'home' || view.name === 'clips') && <UpdateCard app={app} />}
     </Shell>
   );
 }
