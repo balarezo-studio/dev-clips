@@ -72,7 +72,7 @@ export function Timeline({ session }: { session: EditorSession }) {
                 <span className="badges">{piece.speed !== 1 && <span className="speed-badge" title={speedName(piece.speed)}>{piece.speed}×</span>}{piece.muted && <span className="muted-badge" title="This piece has no sound"><Icon name="silent" size={14} />{slot.width > 150 && 'Muted'}</span>}</span>
                 {Array.from({ length: count }, (_, i) => <i key={i} style={{ backgroundImage: `url("${stripAt(session, piece.start + ((i + 0.5) / count) * sourceLength(piece))}")`, ...cropStyle(piece.framing) }} />)}
                 <button type="button" className="tag" title="Select this piece" aria-pressed={piece.id === pieceId} onPointerDown={(e) => e.stopPropagation()} onClick={() => session.selectPiece(piece.id)}>
-                  {index + 1}{mode !== 'cut' && slot.width > 120 && ` · ${piece.framing.zoom > 1 ? `${piece.framing.zoom.toFixed(1)}×` : 'Full picture'}`}
+                  {index + 1}{mode === 'frame' && slot.width > 120 && ` · ${piece.framing.zoom > 1 ? `${piece.framing.zoom.toFixed(1)}×` : 'Full picture'}`}
                 </button>
               </div>);
           })}

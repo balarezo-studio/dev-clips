@@ -1,6 +1,6 @@
 /**
  * Takes the pictures used in the README and on the web page, from the real app, at 3200x2000.
- * Usage: xvfb-run -a -s "-screen 0 3200x2000x24" sh -c 'openbox & sleep 1; node scripts/capture-screens.mjs <video.mp4> <folder>'
+ * Usage: xvfb-run -a -s "-screen 0 3200x2000x24" sh -c 'openbox & sleep 1; node scripts/capture-screens.mjs <video.mp4> <folder> [second video.mp4]'
  * Linux only. The video must be material the studio has already published.
  */
 import { execFileSync } from 'node:child_process';
@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 const { _electron } = require('playwright');
 const video = resolve(process.argv[2]);
 const folder = resolve(process.argv[3]);
+const second = resolve(process.argv[4] ?? process.argv[2]);
 const root = resolve(import.meta.dirname, '..');
 const work = mkdtempSync(join(tmpdir(), 'dev-clips-pictures-'));
 mkdirSync(folder, { recursive: true });
@@ -25,7 +26,7 @@ const app = await _electron.launch({
   env: { ...process.env, CLIP_TEST: work, CLIP_TEST_IMPORT: video },
 });
 const page = await app.firstWindow();
-const shot = async (name) => { await page.mouse.move(800, 990); await page.waitForTimeout(500); await page.screenshot({ path: join(folder, `${name}.png`), scale: 'device' }); console.log(name); };
+const shot = async (name) => { await page.mouse.move(790, 990); await page.waitForTimeout(500); await page.screenshot({ path: join(folder, `${name}.png`), scale: 'device' }); console.log(name); };
 const button = (name) => page.getByRole('button', { name, exact: true });
 const at = async (testId, x, y) => { const b = await page.getByTestId(testId).boundingBox(); return [b.x + b.width * x, b.y + b.height * y]; };
 const drag = async (testId, a, b) => { const [x1, y1] = await at(testId, ...a), [x2, y2] = await at(testId, ...b); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 4 }); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up(); };
@@ -120,6 +121,44 @@ try {
   await shot('9-copied');
   const exported = join(work, 'Dev Clips');
   copyFileSync(join(exported, readdirSync(exported).find((f) => f.endsWith('.mp4'))), join(folder, 'example.mp4'));
+
+  await button('Record another').click();
+  await button('Open a video').click();
+  await page.getByTestId('strip').waitFor({ timeout: 60_000 });
+  await page.mouse.click(...await at('strip', 0.3, 0.6));
+  await page.mouse.click(...await at('strip', 0.55, 0.6));
+  await page.keyboard.press('Delete');
+  await app.evaluate((_, file) => { process.env.CLIP_TEST_IMPORT = file; }, second);
+  await button('Add another video').click();
+  await page.locator('.piece-row').nth(2).waitFor({ timeout: 120_000 });
+  await page.locator('.piece-row').first().click();
+  await button('Turn sound off in piece 1').click();
+  await page.locator('.piece-row').nth(2).click();
+  await page.waitForTimeout(1500);
+  await shot('10-join');
+
+  await page.keyboard.press('t');
+  await page.waitForTimeout(600);
+  const card = await page.locator('.transition-card').last().boundingBox(), cut = await page.locator('.cut-spot').last().boundingBox();
+  await page.mouse.move(card.x + 40, card.y + 30); await page.mouse.down();
+  await page.mouse.move((card.x + cut.x) / 2, (card.y + cut.y) / 2, { steps: 6 });
+  await page.mouse.move(cut.x + 16, cut.y + 16, { steps: 6 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(folder, '11-transitions-drag.png'), scale: 'device' });
+  await page.mouse.up();
+  for (let i = 0; i < 60 && !(await button('Play').count()); i += 1) await page.waitForTimeout(250);
+  const strip = await page.getByTestId('ruler').boundingBox();
+  await page.mouse.click(cut.x + 24, strip.y + 15);
+  await shot('12-transitions');
+
+  await page.keyboard.press('c');
+  await page.mouse.click(...await at('strip', 0.45, 0.6), { button: 'right' });
+  await page.getByTestId('piece-menu').getByRole('radio', { name: '0.5×' }).click();
+  await shot('13-piece-menu');
+  await page.keyboard.press('Escape');
+
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 800, height: 1000 }));
+  await shot('14-half-screen');
 } catch (error) {
   await page.screenshot({ path: '/tmp/capture-failure.png' });
   throw error;

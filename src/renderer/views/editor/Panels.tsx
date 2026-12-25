@@ -15,6 +15,9 @@ import { PieceActions } from './PieceActions';
 
 const seconds = (n: number) => `${n < 9.95 && n % 1 > 0.05 && n % 1 < 0.95 ? n.toFixed(1) : Math.round(n)} s`;
 
+/** The chosen piece is never left out of a long list. */
+const showPiece = (row: HTMLElement | null) => row?.scrollIntoView({ block: 'nearest' });
+
 export function CutPanel({ session, app }: { session: EditorSession; app: App }) {
   const { progress } = useStore(app);
   const { pieceId } = useStore(session);
@@ -27,7 +30,7 @@ export function CutPanel({ session, app }: { session: EditorSession; app: App })
       <small className="tight">Click the video strip to cut, or press C to cut at the white line. Delete a piece and the rest closes up by itself.</small>
       <div className="pieces">{project.pieces.map((p, index) => {
         const start = clipTimeOf(project, { index, source: p.start });
-        return <button key={p.id} type="button" className="piece-row" aria-pressed={p.id === pieceId} onClick={() => session.selectPiece(p.id)}><b>{index + 1}</b><span className="grow">{clock(start)} – {clock(start + pieceLength(p))}</span>{p.speed !== 1 && <span className="mono muted">{p.speed}×</span>}{p.muted && <Icon name="silent" size={16} />}<span className="mono">{seconds(pieceLength(p))}</span></button>;
+        return <button key={p.id} type="button" className="piece-row" aria-pressed={p.id === pieceId} ref={p.id === pieceId ? showPiece : null} onClick={() => session.selectPiece(p.id)}><b>{index + 1}</b><span className="grow">{clock(start)} – {clock(start + pieceLength(p))}</span>{p.speed !== 1 && <span className="mono muted">{p.speed}×</span>}{p.muted && <Icon name="silent" size={16} />}<span className="mono">{seconds(pieceLength(p))}</span></button>;
       })}</div>
       {piece ? <PieceActions session={session} piece={piece} /> : <small className="tight">Click a number above to change its speed or its sound, or to delete it.</small>}
       <Button icon="plus" title="It goes after the last piece" disabled={progress !== null} onClick={() => void app.addVideo(null)}>{progress ? `Adding… ${Math.round(progress.ratio * 100)}%` : 'Add another video'}</Button>

@@ -25,8 +25,8 @@ export const AppIcon = () => (
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { icon?: IconName; primary?: boolean; danger?: boolean };
 export const Button = ({ icon, primary, danger, className = '', children, ...rest }: ButtonProps) => (
-  // A button without words says what it does when the mouse is over it.
-  <button type="button" title={children ? undefined : rest['aria-label']} className={`button ${primary ? 'primary' : ''} ${danger ? 'danger' : ''} ${children ? '' : 'only-icon'} ${className}`} {...rest}>{icon && <Icon name={icon} />}{children && <span>{children}</span>}</button>
+  // A button without words says what it does when the mouse is over it. In a small window some lose their words, never their name.
+  <button type="button" aria-label={typeof children === 'string' ? children : undefined} title={children ? undefined : rest['aria-label']} className={`button ${primary ? 'primary' : ''} ${danger ? 'danger' : ''} ${children ? '' : 'only-icon'} ${className}`} {...rest}>{icon && <Icon name={icon} />}{children && <span>{children}</span>}</button>
 );
 
 export const Key = ({ children }: Kids) => <kbd>{children}</kbd>;
