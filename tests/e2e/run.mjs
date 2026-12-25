@@ -168,6 +168,8 @@ async function editing() {
   const [w, h] = [Number(size[1]), Number(size[2])];
   const colour = pixel(light, noteAt + 1, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
   check('the arrow is in the video while it holds', colour[0] > 150 && colour[2] < 110, colour.join(','));
+  const whole = [0.1, 0.5, 1.5, 1.9].map((t) => pixel(light, noteAt + t, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6));
+  check('from the start to the end of the 2 s', whole.every((c) => c.every((v, i) => Math.abs(v - colour[i]) < 25)), whole.map((c) => c.join(',')).join(' | '));
   const after = pixel(light, noteAt + 2.3, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
   check('and gone after', Math.abs(after[0] - colour[0]) + Math.abs(after[1] - colour[1]) > 40, after.join(','));
   if (/Audio:/.test(media.text)) check('silence while the picture holds', loud(light, noteAt + 0.3, 1.4) < -60);
