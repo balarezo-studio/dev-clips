@@ -41,6 +41,13 @@ jobs:
         shell: bash
         run: node tests/e2e/run.mjs edit "Test clip.mp4" shots/edit
         env: { DEV_CLIPS_EXE: 'C:\Apps\Dev Clips\Dev Clips.exe' }
+      - name: Transitions, silent pieces, speed and two videos
+        if: always()
+        shell: bash
+        run: |
+          node tests/e2e/run.mjs mix "Test clip.mp4" shots/mix
+          node tests/e2e/run.mjs join "Test clip.mp4" shots/join
+        env: { DEV_CLIPS_EXE: 'C:\Apps\Dev Clips\Dev Clips.exe' }
       - name: Record the screen
         if: always()
         shell: bash
@@ -60,11 +67,17 @@ jobs:
           if (-not $window) { throw 'The portable shows no window' }
           "Window: $($window.MainWindowTitle)"
           $window | Stop-Process
+      - name: Update, installed and portable
+        if: always()
+        shell: bash
+        run: node tests/e2e/update.mjs "C:\Apps\Dev Clips" dist/win-unpacked dist/DevClips-Portable.exe shots/update
+      - name: Files for the updates
+        run: node vendor/updater/pack.mjs release --config update.config.json --folder dist/win-unpacked --portable dist/DevClips-Portable.exe --notes docs/RELEASE_NOTES.md --out dist/update
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screenshots, path: shots, retention-days: 7 }
       - uses: actions/upload-artifact@v4
-        with: { name: DevClips-windows, path: 'dist/DevClips-*.exe', retention-days: 7, compression-level: 0 }
+        with: { name: DevClips-windows, path: "dist/DevClips-*.exe\ndist/update/*", retention-days: 7, compression-level: 0 }
 
   draft:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -75,5 +88,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: DevClips-windows, path: dist }
-      - run: (cd dist && sha256sum *.exe > SHA256SUMS.txt) && gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Dev Clips ${GITHUB_REF_NAME#v}" --notes-file docs/RELEASE_NOTES.md
+      - run: mv dist/update/* dist/ && rmdir dist/update && (cd dist && sha256sum * > /tmp/SHA256SUMS.txt && mv /tmp/SHA256SUMS.txt .) && gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Dev Clips ${GITHUB_REF_NAME#v}" --notes-file docs/RELEASE_NOTES.md
         env: { GH_TOKEN: '${{ github.token }}' }

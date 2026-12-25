@@ -33,4 +33,7 @@ function WithClip({ app, session }: { app: App; session: EditorSession }) {
   );
 }
 
-void App.load().then((app) => createRoot(document.getElementById('root')!).render(<Root app={app} />));
+void App.load().then((app) => {
+  createRoot(document.getElementById('root')!).render(<Root app={app} />);
+  void app.updates.start();
+});

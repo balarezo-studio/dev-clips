@@ -1,20 +1,22 @@
 {
   "name": "dev-clips",
   "productName": "Dev Clips",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Record, cut, annotate and share short clips.",
   "author": "Balarezo Studio S.A.C.",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "out/main/index.js",
   "scripts": {
+    "postinstall": "npm run legal",
+    "legal": "node vendor/updater/pack.mjs legal --config update.config.json --out build/legal",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "node tests/e2e/run.mjs",
     "ffmpeg": "node scripts/get-ffmpeg.mjs",
-    "dist": "electron-vite build && electron-builder --win --x64"
+    "dist": "npm run legal && electron-vite build && electron-builder --win --x64"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

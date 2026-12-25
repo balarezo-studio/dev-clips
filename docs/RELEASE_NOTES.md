@@ -1,13 +1,21 @@
-Everything you add now lives inside the video.
+Bigger edits, still in a few clicks.
 
-- **New, Graphics (G):** put an arrow, a circle, a drawing or a text over the video while it plays. Each one is a block under the video strip: drag it to move it, or an end to stretch it.
-- **New, Music (M):** nine complete songs for breakdowns and trailers, from epic to lo-fi, all CC0: free for any video, also commercial ones. Or use your own audio: import it, or drop it on the window. The music repeats if it is short, keeps going during a note and fades out at the end.
-- **New, No sound:** one switch exports only the picture.
-- **Clearer buttons:** Frame is now called Zoom (Z), the drawing tools have names, and each tool says what it does.
-- **Notes hold the picture for 2 s or more.** Choose 2, 3 or 5 s, or type any time up to 60 s. Clips saved with a 1 s pause open with 2 s.
+- **Slow motion and fast forward** for one piece of the video, from a quarter to four times the speed
+- **Join videos:** add another video at the end of the clip, even with a different size
+- **Transitions (T):** drag Fade, Fade to black or Slide between two pieces
+- **Turn the sound off** in one piece, and keep the rest
+- **Graphics (G) and music (M):** arrows, circles, drawings and texts over the video, nine complete songs, or your own audio
+- **Notes** stop the video for the seconds you choose, 2 or more
+- **Any size of window:** maximized, half of the screen or small
+- **Check for updates** in Settings: from now on the app installs new versions by itself, only when you ask
 
-- **Installer:** `DevClips-Setup.exe`. Choose the folder; it adds a desktop icon.
-- **Portable:** `DevClips-Portable.exe`. One file, nothing to install.
+Right click on a piece of the video to change it, or use the buttons on the right: they do the same.
+
+You have version 0.1? Download this one by hand, for the last time. Your clips and settings stay.
+
+**Installer:** `DevClips-Setup.exe`. Choose the folder; it adds a desktop icon.
+
+**Portable:** `DevClips-Portable.exe`. One file, nothing to install.
 
 Windows 10 or 11, 64-bit. The files are not code-signed yet: Windows SmartScreen warns on the first run (*More info → Run anyway*).
 

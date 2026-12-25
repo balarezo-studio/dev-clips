@@ -10,6 +10,7 @@ extraResources:
 # English only: the interface has one language.
 electronLanguages: [en-US]
 asar: true
+afterSign: scripts/after-sign.cjs
 compression: normal
 npmRebuild: false
 win:
@@ -17,6 +18,11 @@ win:
   target: [{ target: nsis, arch: x64 }, { target: portable, arch: x64 }]
 nsis:
   artifactName: DevClips-Setup.${ext}
+  # The same key as always, also in update.config.json: it holds the version Windows shows.
+  guid: 97c68d98-aa56-5aa8-a086-1f10043c2e53
+  uninstallDisplayName: Dev Clips
+  license: build/legal/terms-en.txt
+  packElevateHelper: false
   # Asks where to install (this user or everyone, and the folder) and creates the icons.
   oneClick: false
   perMachine: false
@@ -28,4 +34,6 @@ nsis:
   deleteAppDataOnUninstall: false
 portable:
   artifactName: DevClips-Portable.${ext}
+  # Its own folder for each run: with a fixed one, opening it twice deletes files of the copy that is open.
+  unpackDirName: true
 publish: null

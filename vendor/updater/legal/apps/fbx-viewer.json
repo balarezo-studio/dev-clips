@@ -1,0 +1,14 @@
+{
+  "app": "FBX Viewer",
+  "version": "2026-12-25",
+  "en": {
+    "license": "The code of FBX Viewer is open source under the MIT license. It includes three.js (MIT) and other components, each under its own license. All of them are listed on the page of the project on GitHub.",
+    "terms": "## Sample model\nThe Balarezo Bot included in the app is not under the MIT license. It is under Creative Commons BY-NC-ND 4.0: you can share it unchanged and with credit, but not sell it, use it in a commercial product or share changed versions.",
+    "privacy": "## What it opens and keeps\nThe files you open are read on your computer and are never changed or uploaded. The app keeps only your preferences, such as the language and the theme, on your computer."
+  },
+  "es": {
+    "license": "El código de FBX Viewer es abierto, con la licencia MIT. Incluye three.js (MIT) y otros componentes, cada uno con su propia licencia. Todos están en la página del proyecto en GitHub.",
+    "terms": "## Modelo de muestra\nEl Balarezo Bot que viene en la app no está bajo la licencia MIT. Está bajo Creative Commons BY-NC-ND 4.0: puedes compartirlo sin cambios y con crédito, pero no venderlo, usarlo en un producto comercial ni compartir versiones modificadas.",
+    "privacy": "## Qué abre y qué guarda\nLos archivos que abres se leen en tu computadora y nunca se modifican ni se suben. La app guarda en tu computadora solo tus preferencias, como el idioma y el tema."
+  }
+}

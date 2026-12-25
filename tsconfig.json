@@ -3,7 +3,7 @@
     "target": "ES2023", "module": "ESNext", "moduleResolution": "bundler", "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx", "strict": true, "noUncheckedIndexedAccess": true, "noImplicitOverride": true, "noUnusedLocals": true,
     "resolveJsonModule": true, "skipLibCheck": true, "isolatedModules": true, "noEmit": true, "types": ["node", "vite/client"],
-    "paths": { "@core/*": ["./src/core/*"], "@shared/*": ["./src/shared/*"] }
+    "paths": { "@core/*": ["./src/core/*"], "@shared/*": ["./src/shared/*"], "@updater/*": ["./vendor/updater/*"], "@legal": ["./build/legal/legal.json"] }
   },
   "include": ["src", "tests", "*.ts"]
 }

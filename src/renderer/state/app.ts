@@ -5,6 +5,7 @@ import type { AppInfo, BarState, CaptureSource, ClipSummary, ExportResult, Progr
 import { call, messageOf, on } from '../lib/bridge';
 import { record } from '../lib/capture';
 import { Store } from '../lib/store';
+import { connectUpdates } from '../lib/updates';
 import { EditorSession } from './editor';
 
 export type View = { name: 'home' } | { name: 'clips' } | { name: 'settings' } | { name: 'recording' } | { name: 'saving' } | { name: 'editor' } | { name: 'export' } | { name: 'done'; result: ExportResult };
@@ -22,6 +23,8 @@ interface AppState {
 }
 
 export class App extends Store<AppState> {
+  readonly updates = connectUpdates(this, this.get().info);
+
   static async load(): Promise<App> {
     const [info, settings, clips] = await Promise.all([call('app:info'), call('settings:get'), call('clips:list')]);
     const app = new App({ view: { name: 'home' }, info, settings, clips, editor: null, progress: null, recording: null, problem: null, notice: null });
@@ -50,6 +53,9 @@ export class App extends Store<AppState> {
     void this.attempt(() => editor.flush().then(() => this.refreshClips()));
     this.set({ editor: null });
   }
+
+  /** Closes the app with everything saved. */
+  quit = () => this.attempt(async () => { await this.get().editor?.flush(); await call('app:quit'); });
 
   refreshClips = async () => this.set({ clips: await call('clips:list') });
 

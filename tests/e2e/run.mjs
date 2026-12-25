@@ -1,6 +1,6 @@
 /**
- * Drives the real app. Scenarios: edit (open, cut, frame, annotate, export), record (screen, voice, marks), replay (last 30 s), mix (transitions, silent piece), join (speed, two videos).
- * Usage: xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/run.mjs <edit|mix|join|record|replay> <video.mp4> [screenshots folder]
+ * Drives the real app. Scenarios: edit (open, cut, frame, annotate, export), record (screen, voice, marks), replay (last 30 s), mix (transitions, silent piece), join (speed, two videos), size (every view at every window size).
+ * Usage: xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/run.mjs <edit|mix|join|size|record|replay> <video.mp4> [screenshots folder]
  * Needs Playwright and vendor/<platform>/ffmpeg. Sound output is muted.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -414,6 +414,54 @@ async function joining() {
   check('half way through, slow motion shows the right moment', right < early && right < late, [right, early, late].map((v) => v.toFixed(2)).join(', '));
 }
 
+/** Every view at the sizes people use: maximized, half of the screen, and small, also what 125 and 150 % leave. */
+async function sizing() {
+  const SIZES = [[640, 480], [640, 690], [768, 820], [960, 600], [960, 1040], [1280, 690], [1480, 908], [1920, 1040], [2560, 1400], [3440, 1400]];
+  const problems = () => page.evaluate(() => {
+    const bad = [], name = (e) => `${e.getAttribute('aria-label') || e.innerText || e.className}`.trim().slice(0, 24).replaceAll('\n', ' ');
+    if (document.documentElement.scrollWidth > innerWidth) bad.push('the page is wider than the window');
+    const seen = [...document.querySelectorAll('button, input, select, [role=radio], h1, h2')].filter((e) => e.checkVisibility() && !e.closest('.timeline, .sources'));
+    for (const e of seen) {
+      const r = e.getBoundingClientRect();
+      let scroller = e.parentElement;
+      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      if (r.left < -1 || r.right > innerWidth + 1 || (!scroller && (r.bottom > innerHeight + 1 || r.top < -1))) bad.push(`outside: ${name(e)}`);
+      if (scroller && (r.right > scroller.getBoundingClientRect().right + 1)) bad.push(`cut by its panel: ${name(e)}`);
+      if (e.matches('button') && !e.matches('.title-name, .clip-open, .clip, .place, .grow') && e.scrollWidth > e.clientWidth + 1) bad.push(`its words do not fit: ${name(e)}`);
+    }
+    for (const bar of document.querySelectorAll('.toolbar, .title-bar, .playback, .row')) {
+      const parts = [...bar.children].filter((c) => c.checkVisibility()).map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height);
+      for (let i = 1; i < parts.length; i += 1) if (parts[i].left < parts[i - 1].right - 1 && parts[i].top < parts[i - 1].bottom - 1) bad.push(`on top of each other in ${bar.className}`);
+    }
+    const stage = document.querySelector('.stage');
+    if (stage && (stage.clientWidth < 200 || stage.clientHeight < 112)) bad.push(`the video is tiny: ${stage.clientWidth}x${stage.clientHeight}`);
+    return [...new Set(bad)];
+  });
+  const look = async (view) => {
+    for (const [w, h] of SIZES) {
+      await app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0].setSize(...s), [w, h]);
+      await until(() => page.evaluate((width) => innerWidth === width, w), 2000);
+      await page.waitForTimeout(120);
+      const found = await problems();
+      check(`${view} at ${w}x${h}`, !found.length, found.join('; '));
+      await page.screenshot({ path: join(shots, `size-${view}-${w}x${h}.png`) });
+    }
+  };
+  await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
+  await look('home');
+  await button('Settings').click(); await look('settings');
+  await button('Terms and privacy').click(); await look('terms'); await page.keyboard.press('Escape');
+  await button('Record').first().click();
+  await button('Open a video').click();
+  await page.getByTestId('strip').waitFor({ timeout: 60_000 });
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('c');
+  await page.mouse.click(...await at('strip', 0.1, 0.6));
+  await look('cut');
+  for (const [key, name] of [['z', 'zoom'], ['g', 'graphics'], ['n', 'note'], ['t', 'transitions'], ['m', 'music']]) { await page.keyboard.press(key); await look(name); }
+  await button('Clip info').click(); await look('info'); await page.keyboard.press('Escape');
+  await button('Export').click(); await look('export');
+}
+
 async function replaying() {
   await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
   await page.getByRole('switch', { name: /Microphone/ }).click();
@@ -443,7 +491,7 @@ async function replaying() {
 }
 
 try {
-  await { edit: editing, record: recording, replay: replaying, mix: mixing, join: joining }[scenario]();
+  await { edit: editing, record: recording, replay: replaying, mix: mixing, join: joining, size: sizing }[scenario]();
 } catch (error) {
   check('the run finishes', false, error.message);
   await page.screenshot({ path: join(shots, `failure-${scenario}.png`) }).catch(() => {});

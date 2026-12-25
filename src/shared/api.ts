@@ -16,6 +16,8 @@ export interface Settings {
   microphone: boolean;
   micDeviceId: string | null;
   level: LevelId;
+  /** Which text of the terms the person accepted. The installer asks by itself. */
+  acceptedTerms: string | null;
   /** The last clip info typed, offered in the next clip. */
   info: Pick<ClipInfo, 'project' | 'build' | 'author'>;
 }
@@ -31,11 +33,17 @@ export interface BarState { startedAt: number; mic: 'none' | 'on' | 'muted'; lev
 export interface ExportRequest { id: string; level: LevelId; sound: ExportSound; /** Graphics and notes. */ notes: boolean; cover: boolean; overlays: ArrayBuffer[] }
 export interface ExportResult { path: string; name: string; bytes: number; seconds: number; level: LevelId; encoding: Encoding; copied: boolean }
 export interface Progress { task: 'export' | 'import'; ratio: number; secondsLeft: number | null; step: string }
-export interface AppInfo { name: string; version: string; platform: string; clipsFolder: string }
+export interface AppInfo { name: string; version: string; platform: string; clipsFolder: string; portable: boolean; canUpdate: boolean }
+export type UpdateCommand = 'check' | 'install' | 'apply' | 'resume';
+export type UpdateEvent = { event: string; [key: string]: unknown };
 
 /** Channel name -> function signature. */
 export interface Requests {
   'app:info': () => AppInfo;
+  'app:quit': () => void;
+  'app:downloads': () => void;
+  'updates:run': (command: UpdateCommand, restart: boolean) => UpdateEvent;
+  'updates:stop': () => void;
   'settings:get': () => Settings;
   'settings:set': (change: Partial<Settings>) => Settings;
   'capture:sources': () => CaptureSource[];
@@ -77,6 +85,7 @@ export interface Events {
   'bar:state': BarState;
   'progress': Progress;
   'clips:changed': null;
+  'updates:progress': UpdateEvent;
 }
 
 /** Renderer -> main, no answer needed. */

@@ -14,6 +14,7 @@ import { registerScheme, serveMedia } from './services/media';
 import { exportNoteList } from './services/noteList';
 import { Recorder } from './services/recorder';
 import { SettingsStore } from './services/settings';
+import { Updates } from './services/updates';
 import { applyTheme, createBarWindow, createMainWindow, refreshCaptionButtons } from './windows';
 
 const testFolder = process.env['CLIP_TEST'];
@@ -21,8 +22,7 @@ if (testFolder) app.setPath('userData', join(testFolder, 'user'));
 else app.setPath('userData', join(app.getPath('appData'), APP_ID));
 
 registerScheme();
-// Everything runs on this computer: no background downloads.
-// Nothing here needs the internet. With no names to resolve, no part of Chromium can go online either.
+// Looking for updates is the work of another program, and only when the person asks. With no names to resolve, no part of Chromium can go online either.
 app.commandLine.appendSwitch('no-proxy-server');
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
 app.commandLine.appendSwitch('disable-component-update');
@@ -49,14 +49,15 @@ function start(): void {
   const library = new Library(join(testFolder ?? app.getPath('videos'), APP_NAME), ffmpeg, encoders, songsFolder(), async () => ({ ...settings.get().info, computer: await describeComputer() }));
 
   let main: BrowserWindow | null = null;
-/** Tests cannot answer a file dialog. */
-const askVideo = async (title: string) => (testFolder && process.env['CLIP_TEST_IMPORT'])
-  || (await dialog.showOpenDialog(main!, { title, properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv'] }] })).filePaths[0];
   let bar: BrowserWindow | null = null;
+  /** Tests cannot answer a file dialog. */
+  const askVideo = async (title: string) => (testFolder && process.env['CLIP_TEST_IMPORT'])
+    || (await dialog.showOpenDialog(main!, { title, properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv'] }] })).filePaths[0];
   const send = <K extends keyof Events>(window: BrowserWindow | null, channel: K, value: Events[K]) => {
     if (window && !window.isDestroyed()) window.webContents.send(channel, value);
   };
 
+  const updates = new Updates((event) => send(main, 'updates:progress', event));
   const exporter = new Exporter(ffmpeg, encoders, library, (p) => {
     send(main, 'progress', p);
     main?.setProgressBar(p.ratio);
@@ -87,7 +88,11 @@ const askVideo = async (title: string) => (testFolder && process.env['CLIP_TEST_
   });
 
   registerRequests({
-    'app:info': () => ({ name: APP_NAME, version: APP_VERSION, platform: process.platform, clipsFolder: library.folder }),
+    'app:info': () => ({ name: APP_NAME, version: APP_VERSION, platform: process.platform, clipsFolder: library.folder, portable: updates.portable, canUpdate: updates.available }),
+    'app:quit': () => { main?.close(); },
+    'app:downloads': () => { void shell.openExternal('https://github.com/balarezo-studio/dev-clips/releases/latest'); },
+    'updates:run': (command, restart) => updates.run(command, restart),
+    'updates:stop': () => updates.stop(),
     'settings:get': () => settings.get(),
     'settings:set': (change) => {
       const value = settings.set(change);
@@ -135,7 +140,7 @@ const askVideo = async (title: string) => (testFolder && process.env['CLIP_TEST_
   }, () => [main, bar].filter((w) => w !== null && !w.isDestroyed()) as BrowserWindow[]);
   onSignal('recording:level', (value) => recorder.level(value));
 
-  main = createMainWindow();
+  main = createMainWindow(join(app.getPath('userData'), 'window.json'));
   main.on('close', (event) => {
     // Closing while recording saves the recording first.
     if (recorder.active) { event.preventDefault(); recorder.stop(); }

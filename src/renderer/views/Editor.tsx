@@ -48,7 +48,7 @@ export function Editor({ app, session }: { app: App; session: EditorSession }) {
       onDrop={(e) => { e.preventDefault(); setDropping(false); const file = e.dataTransfer.files[0]; if (file) void (isVideo(file) ? app.addVideo(pathOf(file)) : app.addMusic(pathOf(file))); }}>
       {dropping && <div className="drop"><span>Drop a video to add it at the end, or a song to use it as music</span></div>}
       <div className="toolbar">
-        <div className="row side"><Button icon="back" onClick={() => app.go('clips')}>My clips</Button><Button icon="undo" className="undo" title="Undo (Ctrl+Z)" disabled={!history.past.length} onClick={session.undo}>Undo</Button></div>
+        <div className="row side"><Button icon="back" className="back" title="My clips" onClick={() => app.go('clips')}>My clips</Button><Button icon="undo" className="undo" title="Undo (Ctrl+Z)" disabled={!history.past.length} onClick={session.undo}>Undo</Button></div>
         <Segmented className="modes" label="Tool" value={mode} options={MODES} onChange={(m) => session.setMode(m)} />
         <div className="row side end"><Button icon="info" className="info" title="Clip info" onClick={() => { session.player.pause(); setShowInfo(true); }}>Clip info</Button><Button primary className="export" onClick={() => { session.player.pause(); app.go('export'); }}>Export</Button></div>
       </div>
@@ -64,7 +64,7 @@ export function Editor({ app, session }: { app: App; session: EditorSession }) {
         <span className="mono time">{preciseClock(player.time)}</span><span className="mono muted">/ {clock(clipLength(project))}</span>
         <span className="mono muted frames">Frame {frame}</span>
         <Button className="count" title="Counts frames from this moment, to measure an attack or a jump" onClick={() => session.set({ countFrom: countFrom === null ? player.time : null })}>{countFrom === null ? 'Count frames from here' : `${counted > 0 ? '+' : ''}${counted} frames · ${(counted / project.source.fps).toFixed(2)} s`}</Button>
-        <span className="grow" /><small>One frame</small><Key>←</Key><Key>→</Key>
+        <span className="grow" /><span className="row keys"><small>One frame</small><Key>←</Key><Key>→</Key></span>
       </div>
       <Timeline session={session} />
       <StatusBar left={facts.join(' · ')} right={extra ? `${clock(clipLength(project))} + ${extra} s for ${plural(notes, 'the note', 'the notes').replace(/^\d+ /, '')}` : clock(clipLength(project))} />

@@ -1,0 +1,32 @@
+{
+  "id": "dev-clips",
+  "app": "Dev Clips",
+  "repo": "balarezo-studio/dev-clips",
+  "exe": "Dev Clips.exe",
+  "uninstallKey": "97c68d98-aa56-5aa8-a086-1f10043c2e53",
+  "parts": [
+    {
+      "id": "app",
+      "match": [
+        "resources/app.asar",
+        "updater.json",
+        "studio-updater.exe"
+      ]
+    },
+    {
+      "id": "music",
+      "match": [
+        "resources/music/"
+      ]
+    },
+    {
+      "id": "ffmpeg",
+      "match": [
+        "resources/ffmpeg/"
+      ]
+    },
+    {
+      "id": "runtime"
+    }
+  ]
+}

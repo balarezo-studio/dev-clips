@@ -1,0 +1,9 @@
+{
+  "app": "Dev Clips",
+  "version": "2026-12-25",
+  "en": {
+    "license": "The code of Dev Clips is open source under the MIT license. It includes FFmpeg (LGPL 3), OpenH264 (BSD) and other components, each under its own license. All of them are in the licenses folder of the app.",
+    "terms": "## Recording\nRecord only what you are allowed to record. Before you record other people, their voice or a game that is not public, ask for permission. Computer sound is everything you hear, not only the game.\n\n## Songs included\nThe songs in the app were published by their authors under CC0, so you can use them in any video, also a commercial one. A website can still make an automatic claim by mistake. The page of each song, listed in the music folder, is the proof of its license.",
+    "privacy": "## What it records\nDev Clips records the screen or window you choose, the sound of the computer and, if you turn it on, your microphone. It records from the moment you start until you stop. If you choose to keep only the last seconds, it records all the time that mode is on and keeps only those seconds when you save.\n\n## What it keeps on your computer\nYour clips, in the Videos\\Dev Clips folder. Your settings, and a log to find bugs that can include names of files. Nothing is uploaded.\n\n## What goes in a video you share\nThe clip info can include your name, the project, the build and the parts of your computer (processor, graphics card and memory). You can change or clear each one before you export. Check the video before you share it: it shows whatever was on the screen."
+  }
+}

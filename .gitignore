@@ -1,5 +1,7 @@
 node_modules/
 out/
 dist/
-vendor/
+vendor/*
+!vendor/updater/
+build/legal/
 *.log

@@ -12,6 +12,7 @@ const DEFAULTS: Settings = {
   microphone: false,
   micDeviceId: null,
   level: 'light',
+  acceptedTerms: null,
   info: { project: '', build: '', author: '' },
 };
 

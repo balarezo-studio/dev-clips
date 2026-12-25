@@ -54,7 +54,8 @@ export function SettingsView({ app }: { app: App }) {
           </div>
           <div className="panel settings">
             <h2>About</h2>
-            <div className="row"><div className="grow"><b>{info.name} {info.version}</b><small>by Balarezo Studio · Made by Diego Balarezo</small></div><Button onClick={() => void call('open:logs')}>Open log</Button></div>
+            <div className="row"><div className="grow"><b>{info.name} {info.version}</b><small>by Balarezo Studio · Made by Diego Balarezo</small></div><Button primary onClick={() => void app.updates.check()}>Check for updates</Button></div>
+            <div className="row"><small className="grow">The app looks for a new version only when you press the button.</small><Button onClick={app.updates.openLegal}>Terms and privacy</Button><Button onClick={() => void call('open:logs')}>Open log</Button></div>
             <small>Video tools by the FFmpeg project (LGPL 3). H.264 fallback: OpenH264 by Cisco (BSD). The songs are CC0. Licenses and the page of each song are in the program folder.</small>
           </div>
         </main>
