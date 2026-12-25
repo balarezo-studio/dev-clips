@@ -27,7 +27,7 @@ jobs:
       - name: Install in a chosen folder
         shell: pwsh
         run: |
-          $setup = (Get-ChildItem dist/DevClips-Setup-*.exe).FullName
+          $setup = (Get-ChildItem dist/DevClips-Setup.exe).FullName
           Start-Process $setup -ArgumentList '/S', '/currentuser', '/D=C:\Apps\Dev Clips' -Wait
           if (-not (Test-Path 'C:\Apps\Dev Clips\Dev Clips.exe')) { throw 'The app is not in the chosen folder' }
           if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Dev Clips.lnk")) { throw 'There is no desktop icon' }

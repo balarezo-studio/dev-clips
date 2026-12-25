@@ -40,8 +40,8 @@ The recording keys can be changed in Settings.
 ## Download
 Get the latest version from [Releases](https://github.com/balarezo-studio/dev-clips/releases/latest). If the page is empty, the first version is still being tested.
 
-- **`DevClips-Setup-….exe`**: the installer. Choose the folder; it adds a desktop icon.
-- **`DevClips-Portable-….exe`**: one file, nothing to install. It takes longer to open because it unpacks each time.
+- **`DevClips-Setup.exe`**: the installer. Choose the folder; it adds a desktop icon.
+- **`DevClips-Portable.exe`**: one file, nothing to install. It takes longer to open because it unpacks each time.
 
 **Windows 10 or 11, 64-bit.** The files are not code-signed yet, so Windows SmartScreen warns on the first run: *More info → Run anyway*.
 

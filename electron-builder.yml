@@ -15,7 +15,7 @@ win:
   icon: build/icon.ico
   target: [{ target: nsis, arch: x64 }, { target: portable, arch: x64 }]
 nsis:
-  artifactName: DevClips-Setup-${version}.${ext}
+  artifactName: DevClips-Setup.${ext}
   # Asks where to install (this user or everyone, and the folder) and creates the icons.
   oneClick: false
   perMachine: false
@@ -26,5 +26,5 @@ nsis:
   # Clips and settings are the person's work: uninstalling leaves them.
   deleteAppDataOnUninstall: false
 portable:
-  artifactName: DevClips-Portable-${version}.${ext}
+  artifactName: DevClips-Portable.${ext}
 publish: null
