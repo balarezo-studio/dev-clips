@@ -134,12 +134,16 @@ async function editing() {
   // Play over the note: it must stop there and go on.
   const noteTime = await page.locator('.time').innerText();
   for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+  // The page itself writes down when the time changes: a busy machine can keep the test from looking for seconds.
+  await page.evaluate(() => {
+    const time = document.querySelector('.time');
+    globalThis.seen = [];
+    new MutationObserver(() => { if (seen.at(-1)?.text !== time.innerText) seen.push({ text: time.innerText, at: performance.now() }); }).observe(time, { childList: true, characterData: true, subtree: true });
+  });
   await page.keyboard.press(' ');
-  const shown = () => page.locator('.time').innerText();
-  check('playback stops at the note', await until(async () => (await shown()) === noteTime), noteTime);
-  await page.waitForTimeout(1000);
-  check('and holds the picture', (await shown()) === noteTime);
-  check('playback goes on after it', await until(async () => (await shown()) > noteTime));
+  check('playback goes on after the note', await until(() => page.evaluate((note) => seen.at(-1)?.text > note, noteTime), 30_000));
+  const held = await page.evaluate((note) => { const i = seen.findIndex((s) => s.text === note); return i < 0 ? 0 : (seen[i + 1].at - seen[i].at) / 1000; }, noteTime);
+  check('and holds the picture 2 s on it', held > 1.8, `${held.toFixed(2)} s at ${noteTime}`);
   await page.keyboard.press(' ');
 
   // Export.
@@ -159,15 +163,15 @@ async function editing() {
   check('Extra light stays under 10 MB', statSync(light).size < 10e6, `${(statSync(light).size / 1e6).toFixed(1)} MB`);
   const media = info(light);
   check('length = pieces + note', Math.abs(media.seconds - kept) < 0.5, `${media.seconds} s, expected ${kept.toFixed(2)}`);
-  const held = noteTime.split(':').reduce((m, s) => m * 60 + Number(s), 0);
+  const noteAt = noteTime.split(':').reduce((m, s) => m * 60 + Number(s), 0);
   const size = /(\d{3,4})x(\d{3,4})/.exec(media.text);
   const [w, h] = [Number(size[1]), Number(size[2])];
-  const colour = pixel(light, held + 1, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
+  const colour = pixel(light, noteAt + 1, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
   check('the arrow is in the video while it holds', colour[0] > 150 && colour[2] < 110, colour.join(','));
-  const after = pixel(light, held + 2.3, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
+  const after = pixel(light, noteAt + 2.3, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
   check('and gone after', Math.abs(after[0] - colour[0]) + Math.abs(after[1] - colour[1]) > 40, after.join(','));
-  if (/Audio:/.test(media.text)) check('silence while the picture holds', loud(light, held + 0.3, 1.4) < -60);
-  execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', String(held + 1), '-i', light, '-frames:v', '1', join(shots, 'exported-note.png')]);
+  if (/Audio:/.test(media.text)) check('silence while the picture holds', loud(light, noteAt + 0.3, 1.4) < -60);
+  execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', String(noteAt + 1), '-i', light, '-frames:v', '1', join(shots, 'exported-note.png')]);
 }
 
 async function recording() {
