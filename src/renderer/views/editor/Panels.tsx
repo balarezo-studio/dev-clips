@@ -4,29 +4,33 @@ import { clock, preciseClock } from '@core/format';
 import { framingRect, MAX_HOLD, MAX_ZOOM, MIN_GRAPHIC, MIN_HOLD, TAGS, type Severity } from '@core/model';
 import { musicOf, SONGS, songFile } from '@core/music';
 import { clipLength, clipTimeOf, graphicsAt, pieceLength, spanOf, visibleNotes } from '@core/timeline';
-import { Button, Seconds, Segmented, Thumb } from '../../components/ui';
+import { Button, Icon, Seconds, Segmented, Thumb } from '../../components/ui';
 import { call } from '../../lib/bridge';
 import { notePicture } from '../../lib/drawNote';
 import { useStore } from '../../lib/store';
 import type { App } from '../../state/app';
 import type { EditorSession, Tool } from '../../state/editor';
 import { cropStyle, stripAt } from './crop';
+import { PieceActions } from './PieceActions';
 
 const seconds = (n: number) => `${n < 9.95 && n % 1 > 0.05 && n % 1 < 0.95 ? n.toFixed(1) : Math.round(n)} s`;
 
-export function CutPanel({ session }: { session: EditorSession }) {
+export function CutPanel({ session, app }: { session: EditorSession; app: App }) {
+  const { progress } = useStore(app);
   const { pieceId } = useStore(session);
   const { project } = session;
-  const selected = project.pieces.findIndex((p) => p.id === pieceId) + 1;
+  // With a single piece there is nothing to choose.
+  const piece = project.pieces.length === 1 ? project.pieces[0] : project.pieces.find((p) => p.id === pieceId);
   return (
     <>
       <h2>Pieces</h2>
       <small className="tight">Click the video strip to cut, or press C to cut at the white line. Delete a piece and the rest closes up by itself.</small>
       <div className="pieces">{project.pieces.map((p, index) => {
         const start = clipTimeOf(project, { index, source: p.start });
-        return <button key={p.id} type="button" className="piece-row" aria-pressed={p.id === pieceId} onClick={() => session.selectPiece(p.id)}><b>{index + 1}</b><span className="grow">{clock(start)} – {clock(start + pieceLength(p))}</span><span className="mono">{seconds(pieceLength(p))}</span></button>;
+        return <button key={p.id} type="button" className="piece-row" aria-pressed={p.id === pieceId} onClick={() => session.selectPiece(p.id)}><b>{index + 1}</b><span className="grow">{clock(start)} – {clock(start + pieceLength(p))}</span>{p.speed !== 1 && <span className="mono muted">{p.speed}×</span>}{p.muted && <Icon name="silent" size={16} />}<span className="mono">{seconds(pieceLength(p))}</span></button>;
       })}</div>
-      {project.pieces.length > 1 && <Button icon="trash" danger className="tall" disabled={!selected} onClick={() => session.deleteSelected()}>{selected ? `Delete piece ${selected}` : 'Select a piece to delete'}</Button>}
+      {piece ? <PieceActions session={session} piece={piece} /> : <small className="tight">Click a number above to change its speed or its sound, or to delete it.</small>}
+      <Button icon="plus" title="It goes after the last piece" disabled={progress !== null} onClick={() => void app.addVideo(null)}>{progress ? `Adding… ${Math.round(progress.ratio * 100)}%` : 'Add another video'}</Button>
     </>
   );
 }

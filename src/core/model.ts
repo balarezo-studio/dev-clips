@@ -48,8 +48,21 @@ export interface Note extends Markup {
   severity: Severity;
 }
 
+export type TransitionKind = 'fade' | 'black' | 'slide';
+export interface Transition { kind: TransitionKind; seconds: number }
+
+export const SPEEDS = [0.25, 0.5, 1, 2, 4];
+
 /** A stretch of the source video that stays in the clip. Pieces are always in source order. */
-export interface Piece { id: string; start: number; end: number; framing: Framing }
+export interface Piece {
+  id: string; start: number; end: number; framing: Framing;
+  /** Without the sound and the voice of the recording. The music goes on. */
+  muted: boolean;
+  /** 1 is as recorded, 0.5 is slow motion at half the speed. */
+  speed: number;
+  /** How the picture changes from the piece before. Not used by the first piece. */
+  into: Transition | null;
+}
 
 export interface Source {
   video: string;
@@ -116,7 +129,7 @@ export function createProject(init: { id: string; name: string; createdAt: strin
     version: 1,
     ...init,
     info: { ...EMPTY_INFO, ...init.info },
-    pieces: [{ id: 'p1', start: 0, end: init.source.duration, framing: FULL_PICTURE }],
+    pieces: [{ id: 'p1', start: 0, end: init.source.duration, framing: FULL_PICTURE, muted: false, speed: 1, into: null }],
     graphics: [],
     notes: [],
     music: null,
@@ -128,6 +141,7 @@ export function createProject(init: { id: string; name: string; createdAt: strin
 export const upgrade = (saved: Project): Project => ({
   ...saved,
   info: { ...EMPTY_INFO, ...saved.info },
+  pieces: saved.pieces.map((p) => ({ ...p, muted: p.muted ?? false, speed: p.speed ?? 1, into: p.into ?? null })),
   graphics: saved.graphics ?? [],
   music: saved.music ?? null,
   notes: saved.notes.map((n) => ({ ...n, hold: Math.max(MIN_HOLD, n.hold), tag: n.tag ?? null, severity: n.severity ?? 'medium' })),

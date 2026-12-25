@@ -1,32 +1,33 @@
 /** One open clip: its history, what is selected, and saving. Views read this and send commands. */
 import * as edit from '@core/commands';
 import { buildGraph, COVER_SECONDS, type ExportSound } from '@core/exportPlan';
-import { commit, createHistory, endGesture, redo, undo, type History } from '@core/history';
-import { framingRect, type Graphic, type Note, type Piece, type Project, type Shape } from '@core/model';
+import { commit, createHistory, endGesture, mapHistory, redo, undo, type History } from '@core/history';
+import { framingRect, type Graphic, type Note, type Piece, type Project, type Shape, type Transition } from '@core/model';
 import { planEncoding, type LevelId } from '@core/quality';
 import { clipLength, clipTimeOf, clipTimeOfSource, graphicsAt, holdLength, locate, notesInPiece, snapToFrame, spanOf } from '@core/timeline';
-import type { OpenedClip } from '@shared/api';
+import { placeTransitions } from '@core/transitions';
+import type { AddedVideo, OpenedClip } from '@shared/api';
 import { call, messageOf } from '../lib/bridge';
 import { coverPicture, notePicture } from '../lib/drawNote';
 import { Player } from '../lib/player';
 import { Store } from '../lib/store';
 
-export type Mode = 'cut' | 'frame' | 'graphic' | 'note' | 'music';
+export type Mode = 'cut' | 'frame' | 'graphic' | 'note' | 'transition' | 'music';
 export type Tool = 'arrow' | 'ellipse' | 'pencil' | 'text';
 
-interface EditorState { history: History<Project>; mode: Mode; tool: Tool; pieceId: string | null; graphicId: string | null; /** Clip time the frame counter starts from. */ countFrom: number | null }
+interface EditorState { history: History<Project>; mode: Mode; tool: Tool; pieceId: string | null; graphicId: string | null; /** The piece after the selected cut. */ cutId: string | null; /** The cut a transition is being dragged onto. Empty when it is over none. */ dropId: string | null; /** Clip time the frame counter starts from. */ countFrom: number | null }
 
 const SAVE_DELAY = 600;
 
 export class EditorSession extends Store<EditorState> {
-  readonly media: OpenedClip['media'];
+  media: OpenedClip['media'];
   readonly player: Player;
   private lastCut: number | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private saved: Project;
 
   constructor(clip: OpenedClip, private readonly onProblem: (message: string) => void) {
-    super({ history: createHistory(clip.project), mode: 'cut', tool: 'arrow', pieceId: null, graphicId: null, countFrom: null });
+    super({ history: createHistory(clip.project), mode: 'cut', tool: 'arrow', pieceId: null, graphicId: null, cutId: null, dropId: null, countFrom: null });
     this.media = clip.media;
     this.saved = clip.project;
     this.player = new Player(() => this.project);
@@ -51,6 +52,7 @@ export class EditorSession extends Store<EditorState> {
     const piecesChanged = history.present.pieces !== this.project.pieces;
     this.set({ history });
     if (!history.present.pieces.some((p) => p.id === this.get().pieceId)) this.set({ pieceId: null });
+    if (!history.present.pieces.some((p, i) => i > 0 && p.id === this.get().cutId)) this.set({ cutId: null });
     if (!this.graphic()) this.set({ graphicId: null });
     this.player.setMusic(this.musicUrl());
     if (piecesChanged && !history.gesture) this.player.refresh();
@@ -106,6 +108,56 @@ export class EditorSession extends Store<EditorState> {
     this.player.seek(clipTimeOf(this.project, { index, source: this.project.pieces[index]!.start }));
   }
 
+  /** The selected cut, or the nearest one. */
+  cutId(): string {
+    const { pieces } = this.project;
+    const { cutId } = this.get();
+    if (cutId) return cutId;
+    const { time } = this.player.get();
+    const cuts = pieces.map((p, index) => ({ id: p.id, away: Math.abs(clipTimeOf(this.project, { index, source: p.start }) - time) })).slice(1);
+    return cuts.reduce((a, b) => (b.away < a.away ? b : a)).id;
+  }
+
+  selectCut(id: string): void {
+    this.player.pause();
+    this.set({ cutId: id });
+    const index = this.project.pieces.findIndex((p) => p.id === id);
+    this.player.seek(clipTimeOf(this.project, { index, source: this.project.pieces[index]!.start }));
+  }
+
+  /** Puts it there and plays it, so nobody has to imagine it. */
+  useTransition(id: string, into: Transition): void {
+    this.apply(edit.setTransition(id, into));
+    this.set({ cutId: id });
+    const placed = placeTransitions(this.project).find((t) => this.project.pieces[t.index]?.id === id);
+    if (placed) this.player.playBetween(placed.cut - placed.before - 0.7, placed.cut + placed.after + 0.5);
+    else this.selectCut(id);
+  }
+
+  /** The same picture stays on screen. */
+  setSpeed(id: string, speed: number): void {
+    const { source } = this.here();
+    this.player.pause();
+    if (this.apply(edit.setSpeed(id, speed))) this.player.seek(clipTimeOfSource(this.project, source) ?? 0);
+  }
+
+  /** Null asks for a file. */
+  async addVideo(dropped: string | null): Promise<void> {
+    this.player.pause();
+    await this.flush();
+    const added = await call('clips:append', this.project.id, dropped);
+    if (added) this.useVideo(added);
+  }
+
+  /** The new file holds everything the old one had, so every step of undo can use it. */
+  private useVideo({ source, media, start }: AddedVideo): void {
+    this.media = media;
+    this.set({ history: mapHistory(this.get().history, (p) => ({ ...p, source })) });
+    this.apply(edit.addPiece(start, source.duration));
+    this.setMode('cut');
+    this.selectPiece(this.project.pieces.at(-1)!.id);
+  }
+
   goToSource(source: number): void {
     const time = clipTimeOfSource(this.project, source);
     if (time === null) return;
@@ -130,6 +182,7 @@ export class EditorSession extends Store<EditorState> {
     const note = mode === 'note' ? this.noteHere() : null;
     if (note) this.apply(edit.deleteNote(note.id));
     else if (mode === 'graphic' && graphicId) this.apply(edit.deleteGraphic(graphicId));
+    else if (mode === 'transition' && this.get().cutId) this.apply(edit.setTransition(this.get().cutId!, null));
     else if (mode === 'cut' && pieceId) this.apply(edit.deletePiece(pieceId));
   }
 

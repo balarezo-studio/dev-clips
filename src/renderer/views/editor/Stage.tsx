@@ -1,10 +1,12 @@
-import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import * as edit from '@core/commands';
 import { clampFraming, framingRect, MAX_ZOOM, type Framing, type Point, type Shape } from '@core/model';
-import { drawNote, type Drawing } from '../../lib/drawNote';
+import type { Drawing } from '../../lib/drawNote';
 import { drag, fit, useSize } from '../../lib/hooks';
 import { useStore } from '../../lib/store';
 import type { EditorSession } from '../../state/editor';
+import { Drawings } from './Drawings';
+import { TransitionCover } from './Transitions';
 
 export function Stage({ session }: { session: EditorSession }) {
   const { mode } = useStore(session);
@@ -19,7 +21,7 @@ export function Stage({ session }: { session: EditorSession }) {
   const framing = mode === 'frame' ? null : piece.framing;
   const view = framingRect(framing ?? { zoom: 1, cx: 0.5, cy: 0.5 });
 
-  useEffect(() => { session.player.attach(video.current, mic.current); return () => session.player.attach(null, null); }, [session]);
+  useEffect(() => { session.player.attach(video.current, mic.current); return () => session.player.attach(null, null); }, [session, session.media]);
 
   const note = mode === 'frame' ? null : holding ? notes.find((n) => n.id === holding) ?? null : session.noteHere();
   const shown: Drawing[] = mode === 'frame' ? [] : [...session.graphicsHere(), ...(note ? [note] : []), ...(draft ? [{ shapes: [draft], label: { text: '', at: null, size: 1 } }] : [])];
@@ -61,41 +63,17 @@ export function Stage({ session }: { session: EditorSession }) {
     <div className="stage-area" ref={box}>
       <div className="stage" style={size} data-testid="stage">
         <div className="picture" style={{ transform: `scale(${1 / view.w}) translate(${-view.x * 100}%, ${-view.y * 100}%)` }}>
-          <video ref={video} src={session.media.video} crossOrigin="anonymous" preload="auto" disablePictureInPicture onContextMenu={(e) => e.preventDefault()} />
+          <video key={session.media.video} ref={video} src={session.media.video} crossOrigin="anonymous" preload="auto" disablePictureInPicture onContextMenu={(e) => e.preventDefault()} />
         </div>
-        {session.media.mic && <audio ref={mic} src={session.media.mic} preload="auto" />}
+        {session.media.mic && <audio key={session.media.mic} ref={mic} src={session.media.mic} preload="auto" />}
         {shown.length > 0 && size.width > 0 && <Drawings drawings={shown} view={view} {...size} />}
+        {mode !== 'frame' && <TransitionCover session={session} {...size} />}
         {(mode === 'note' || mode === 'graphic') && !holding && <div className="draw-area" data-testid="draw" onPointerDown={draw} />}
         {mode === 'frame' && <FrameBox session={session} pieceId={piece.id} framing={piece.framing} {...size} />}
       </div>
     </div>
   );
 }
-
-interface DrawingsProps { drawings: Drawing[]; view: ReturnType<typeof framingRect>; width: number; height: number }
-
-const sameDrawings = (a: DrawingsProps, b: DrawingsProps) => a.width === b.width && a.height === b.height && a.view.x === b.view.x && a.view.y === b.view.y && a.view.w === b.view.w
-  && a.drawings.length === b.drawings.length && a.drawings.every((d, i) => d === b.drawings[i]);
-
-/** The stage renders on every frame while it plays; this only when the drawings change. */
-const Drawings = memo(function Drawings({ drawings, view, width, height }: DrawingsProps) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const target = canvas.current!;
-    const ratio = window.devicePixelRatio;
-    let live = true;
-    const paint = () => {
-      if (!live) return;
-      target.width = Math.round(width * ratio); target.height = Math.round(height * ratio);
-      const ctx = target.getContext('2d')!;
-      for (const drawing of drawings) drawNote(ctx, drawing, view, target.width, target.height);
-    };
-    paint();
-    if (!document.fonts.check('700 20px Inter')) void document.fonts.load('700 20px Inter').then(paint);
-    return () => { live = false; };
-  });
-  return <canvas ref={canvas} className="note-canvas" />;
-}, sameDrawings);
 
 const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 

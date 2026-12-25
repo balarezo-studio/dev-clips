@@ -2,6 +2,7 @@
 import type { Note, Project } from '@core/model';
 import { FADE_SECONDS } from '@core/music';
 import { clipLength, clipTimeOf, locate, holdLength, notesInPiece, playedTime, snapToFrame, stepFrames } from '@core/timeline';
+import { coverAt, placeTransitions } from '@core/transitions';
 import { Store } from './store';
 
 export interface PlayerState { time: number; playing: boolean; holding: string | null }
@@ -13,6 +14,8 @@ export class Player extends Store<PlayerState> {
   private index = 0;
   private last = 0;
   private frame = 0;
+  /** Where a short look at one part ends. */
+  private stopAt = Infinity;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly project: () => Project) { super({ time: 0, playing: false, holding: null }); this.music.loop = true; }
@@ -75,7 +78,24 @@ export class Player extends Store<PlayerState> {
     if (here) this.hold(here); else this.resume();
   }
 
+  playBetween(from: number, to: number): void {
+    this.pause();
+    this.seek(from);
+    this.play();
+    this.stopAt = to;
+  }
+
+  /** Silent pieces, the sound that goes down with the black, and slow or fast pieces. */
+  private levelSound(): void {
+    const { pieces } = this.project();
+    const cover = coverAt(placeTransitions(this.project()), this.get().time)?.cover;
+    const volume = pieces[this.index]?.muted ? 0 : cover?.kind === 'black' ? Math.min(1, Math.max(0, 1 - cover.opacity)) : 1;
+    const speed = pieces[this.index]?.speed ?? 1;
+    for (const media of [this.video, this.mic]) if (media) { media.volume = volume; if (media.playbackRate !== speed) media.playbackRate = speed; }
+  }
+
   pause(): void {
+    this.stopAt = Infinity;
     clearTimeout(this.holdTimer);
     cancelAnimationFrame(this.frame);
     this.video?.pause(); this.mic?.pause(); this.music.pause();
@@ -93,6 +113,7 @@ export class Player extends Store<PlayerState> {
 
   private resume(): void {
     cancelAnimationFrame(this.frame);
+    this.levelSound();
     void this.video?.play().catch(() => this.pause());
     void this.mic?.play().catch(() => undefined);
     this.frame = requestAnimationFrame(this.tick);
@@ -118,7 +139,7 @@ export class Player extends Store<PlayerState> {
     const piece = project.pieces[this.index];
     if (!video || !piece || !this.get().playing) return;
     const now = video.seeking ? this.last : Math.max(this.last, video.currentTime);
-    const note = this.noteBetween(this.last + 1e-3, Math.min(now, piece.end));
+    const note = this.noteBetween(this.last, Math.min(now, piece.end));
     if (note) return this.hold(note);
     if (now >= piece.end - 0.5 / project.source.fps || video.ended) {
       const next = project.pieces[this.index + 1];
@@ -134,9 +155,11 @@ export class Player extends Store<PlayerState> {
       const first = this.noteBetween(next.start - 1e-3, next.start + 1e-3);
       if (first) return this.hold(first);
     } else this.last = now;
-    if (mic && !mic.seeking && !video.seeking && Math.abs(mic.currentTime - video.currentTime) > 0.12) mic.currentTime = video.currentTime;
+    if (mic && !mic.seeking && !video.seeking && Math.abs(mic.currentTime - video.currentTime) > 0.12 * Math.max(1, video.playbackRate)) mic.currentTime = video.currentTime;
     this.set({ time: clipTimeOf(project, { index: this.index, source: this.last }) });
     this.levelMusic();
+    this.levelSound();
+    if (this.get().time >= this.stopAt) return this.pause();
     this.frame = requestAnimationFrame(this.tick);
   };
 }

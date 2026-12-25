@@ -1,6 +1,6 @@
 /**
- * Drives the real app. Scenarios: edit (open, cut, frame, annotate, export), record (screen, voice, marks), replay (last 30 s).
- * Usage: xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/run.mjs <edit|record|replay> <video.mp4> [screenshots folder]
+ * Drives the real app. Scenarios: edit (open, cut, frame, annotate, export), record (screen, voice, marks), replay (last 30 s), mix (transitions, silent piece), join (speed, two videos).
+ * Usage: xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/run.mjs <edit|mix|join|record|replay> <video.mp4> [screenshots folder]
  * Needs Playwright and vendor/<platform>/ffmpeg. Sound output is muted.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -46,6 +46,7 @@ const at = async (testId, x, y) => { const b = await page.getByTestId(testId).bo
 const dragOn = async (testId, a, b) => { const [x1, y1] = await at(testId, ...a), [x2, y2] = await at(testId, ...b); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 4 }); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up(); };
 /** Presses a key for the whole system, as a player does with the game in front. Only Windows is worth testing here. */
 const press = (key) => execFileSync('powershell.exe', ['-NoProfile', '-Sta', '-Command', `Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{${key}}')`]);
+const clipSeconds = async () => { const [m, s] = /(\d+):(\d+)$/.exec((await page.locator('.playback .muted').first().innerText()).trim()).slice(1).map(Number); return m * 60 + s; };
 const exported = () => readdirSync(join(work, 'Dev Clips')).filter((f) => f.endsWith('.mp4')).map((f) => join(work, 'Dev Clips', f));
 const exportNow = async () => { const before = new Set(exported()); await button('Export and copy').click(); await page.locator('.done').waitFor({ timeout: 170_000 }); return exported().find((f) => !before.has(f)); };
 
@@ -120,7 +121,7 @@ async function editing() {
   const [fullWidth, fullHeight] = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0], size = w.getSize(); w.setSize(960, 600); return size; });
   await shot('small-graphics');
   const cut = [];
-  for (const key of 'czgnm') {
+  for (const key of 'czgntm') {
     await page.keyboard.press(key);
     await page.waitForTimeout(150);
     if (await page.evaluate(() => [...document.querySelectorAll('.side-panel, .toolbar')].some((e) => e.scrollWidth > e.clientWidth + 1) || document.documentElement.scrollWidth > innerWidth)) cut.push(key);
@@ -180,6 +181,7 @@ async function editing() {
   // The longest time on it: on a busy machine the first change seen can still be from the steps back.
   const held = await page.evaluate((note) => Math.max(0, ...seen.map((s, i) => s.text === note && seen[i + 1] ? (seen[i + 1].at - s.at) / 1000 : 0)), noteTime);
   check('and holds the picture 2 s on it', held > 1.8, `${held.toFixed(2)} s at ${noteTime}`);
+  if (held <= 1.8) console.log(await page.evaluate(() => { const longest = seen.map((s, i) => [s.text, seen[i + 1] ? Math.round(seen[i + 1].at - s.at) : 0]); return JSON.stringify(longest.filter((l, i) => l[1] > 100 || i < 20)); }));
   await page.keyboard.press(' ');
 
   // Export.
@@ -299,6 +301,119 @@ async function recording() {
   await shot('small-export');
 }
 
+/** Transitions dragged onto the cut, a silent piece, and both in the exported video. */
+async function mixing() {
+  await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
+  await button('Open a video').click();
+  await page.getByTestId('strip').waitFor({ timeout: 60_000 });
+  await page.getByRole('radio', { name: 'Transitions' }).click();
+  check('a video in one piece says what to do', (await button('Cut the video first').count()) === 1);
+  await button('Cut the video first').click();
+  await page.mouse.click(...await at('strip', 0.25, 0.6));
+  await page.mouse.click(...await at('strip', 0.5, 0.6));
+  await page.keyboard.press('Delete');
+  await page.locator('.piece-row').first().click();
+  await button('Turn sound off in piece 1').click();
+  check('the strip says which piece is muted', (await page.locator('.piece').first().locator('.muted-badge').count()) === 1);
+  await shot('muted');
+
+  await page.keyboard.press('t');
+  const spot = page.locator('.cut-spot');
+  check('there is one place for a transition', (await spot.count()) === 1);
+  await shot('transitions-empty');
+  const from = await page.locator('.transition-card').first().boundingBox(), to = await spot.boundingBox();
+  await page.mouse.move(from.x + 40, from.y + 30); await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+  await page.mouse.move(to.x + 20, to.y + 20, { steps: 6 });
+  await shot('transition-drag');
+  await page.mouse.up();
+  check('dropping it on the cut puts it there', (await page.locator('.cut-spot.used').count()) === 1);
+  const cover = page.getByTestId('cover');
+  const opacity = () => cover.evaluate((e) => (getComputedStyle(e).visibility === 'visible' ? Number(getComputedStyle(e).opacity) : 0));
+  let middle = 0;
+  check('and plays it', await until(async () => { const o = await opacity(); if (o > 0.1 && o < 0.9) middle = o; return middle > 0; }, 15_000), middle.toFixed(2));
+  await until(() => button('Play').count(), 15_000);
+  check('then stops by itself', (await button('Play').count()) === 1);
+  await page.getByRole('radio', { name: 'Long' }).click();
+  await until(() => button('Play').count(), 15_000);
+  const box = await page.getByTestId('strip').boundingBox();
+  await page.getByTestId('ruler').click({ position: { x: (to.x + 20) - box.x + 14, y: 15 } });
+  await until(async () => (await opacity()) > 0.2, 5000);
+  await shot('transition-fade');
+
+  await button('Export').click();
+  const file = await exportNow();
+  const cut = info(video).seconds * 0.25;
+  check('the length does not change', Math.abs(info(file).seconds - info(video).seconds * 0.75) < 0.3, `${info(file).seconds} s`);
+  check('the muted piece is silent', loud(file, 1, cut - 2) < -60, `${loud(file, 1, cut - 2)} dB`);
+  check('the other one is not', loud(file, cut + 1, 3) > -40, `${loud(file, cut + 1, 3)} dB`);
+  const small = (time) => [...execFileSync(ffmpeg, ['-v', 'error', '-ss', time.toFixed(3), '-i', file, '-frames:v', '1', '-vf', 'scale=32:18', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'])];
+  const far = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+  const before = small(cut - 0.1), begun = small(cut + 0.1), over = small(cut + 1.7);
+  check('the fade begins with the old picture', far(before, begun) < far(over, begun), `${far(before, begun).toFixed(1)} against ${far(over, begun).toFixed(1)}`);
+}
+
+/** Slow motion from the right-click menu, a second video of another shape, and pieces joined again. */
+async function joining() {
+  await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
+  await button('Open a video').click();
+  await page.getByTestId('strip').waitFor({ timeout: 60_000 });
+  const whole = info(video).seconds;
+  await page.mouse.click(...await at('strip', 0.25, 0.6));
+  await page.mouse.click(...await at('strip', 0.5, 0.6));
+  check('two pieces that touch can be joined', (await button('Join pieces 2 and 3').count()) === 1);
+  await page.locator('.piece-row').nth(2).click();
+  await button('Delete piece 3').click();
+  await page.mouse.click(...await at('strip', 0.75, 0.6), { button: 'right' });
+  const menu = page.getByTestId('piece-menu');
+  check('a right click opens the menu of the piece', (await menu.count()) === 1);
+  await shot('piece-menu');
+  await menu.getByRole('radio', { name: '0.5×' }).click();
+  await page.keyboard.press('Escape');
+  check('and Esc closes it', (await menu.count()) === 0);
+  check('slow motion makes the clip longer', Math.abs((await clipSeconds()) - whole * 0.75) <= 1, `${await clipSeconds()} s`);
+  await page.getByTestId('ruler').click({ position: { x: 650, y: 15 } });
+  await button('Play').click();
+  await page.waitForTimeout(500);
+  check('the preview goes at that speed', (await page.locator('.stage video').first().evaluate((v) => (v.paused ? 0 : v.playbackRate))) === 0.5);
+  await button('Pause').click();
+
+  // Another shape, another rate and no sound.
+  const second = join(work, 'second.mp4');
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=480x640:r=25:d=3', '-c:v', 'libopenh264', '-pix_fmt', 'yuv420p', second]);
+  await app.evaluate((_, file) => { process.env.CLIP_TEST_IMPORT = file; }, second);
+  await button('Add another video').click();
+  await page.locator('.piece-row').nth(2).waitFor({ timeout: 120_000 });
+  check('the other video is the last piece', (await page.locator('.piece-row').count()) === 3);
+  const middle = () => page.locator('.stage video').first().evaluate(async (v) => { if (v.seeking || v.readyState < 2) return null; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const x = c.getContext('2d'); x.drawImage(v, 0, 0); return [...x.getImageData(c.width >> 1, c.height >> 1, 1, 1).data].slice(0, 3); });
+  let colour = null;
+  check('and it is on the picture', await until(async () => { colour = await middle(); return colour && colour[0] > 180 && colour[1] < 60; }), String(colour));
+  await shot('joined');
+  const size = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const was = w.getSize(); w.setSize(960, 600); return was; });
+  await shot('small-pieces');
+  check('the small window can still reach every button', await page.evaluate(() => { const p = document.querySelector('.side-panel'); p.scrollTop = 9999; const a = p.lastElementChild.getBoundingClientRect(), b = p.getBoundingClientRect(); return a.bottom <= b.bottom + 1 && document.querySelector('.pieces').clientHeight >= 46 && document.documentElement.scrollWidth <= innerWidth; }));
+  await shot('small-pieces-end');
+  await app.evaluate(({ BrowserWindow }, was) => BrowserWindow.getAllWindows()[0].setSize(...was), size);
+  await button('Undo').click();
+  check('undo takes it out', (await page.locator('.piece-row').count()) === 2);
+  await page.keyboard.press('Control+Shift+z');
+  check('and redo puts it back', (await page.locator('.piece-row').count()) === 3);
+
+  await button('Export').click();
+  const file = await exportNow();
+  const cut = whole * 0.25, slow = whole * 0.5, end = cut + slow;
+  check('the export has the slow piece and both videos', Math.abs(info(file).seconds - end - 3) < 0.15, `${info(file).seconds} s of ${(end + 3).toFixed(2)}`);
+  const [w, h] = /(\d{3,4})x(\d{3,4})/.exec(/Video:.*/.exec(info(file).text)[0]).slice(1).map(Number);
+  const inside = pixel(file, end + 1.5, w / 2, h / 2), beside = pixel(file, end + 1.5, 20, h / 2);
+  check('the tall video is whole, with black beside it', inside[0] > 180 && inside[1] < 60 && beside.every((v) => v < 30), `${inside} / ${beside}`);
+  check('the slow piece keeps its sound', loud(file, cut + 1, slow - 2) > -40, `${loud(file, cut + 1, slow - 2)} dB`);
+  check('the video without sound is silent', loud(file, end + 0.3, 2.4) < -60, `${loud(file, end + 0.3, 2.4)} dB`);
+  const small = (path, time) => [...execFileSync(ffmpeg, ['-v', 'error', '-ss', time.toFixed(3), '-i', path, '-frames:v', '1', '-vf', 'format=yuv420p,extractplanes=y,scale=64:36', '-f', 'rawvideo', '-'])];
+  const far = (a, b) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]), 0) / a.length;
+  const seen = small(file, cut + slow * 0.6), [right, early, late] = [0, -0.5, 0.5].map((off) => far(seen, small(video, cut + slow * 0.3 + off)));
+  check('half way through, slow motion shows the right moment', right < early && right < late, [right, early, late].map((v) => v.toFixed(2)).join(', '));
+}
+
 async function replaying() {
   await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
   await page.getByRole('switch', { name: /Microphone/ }).click();
@@ -328,7 +443,7 @@ async function replaying() {
 }
 
 try {
-  await { edit: editing, record: recording, replay: replaying }[scenario]();
+  await { edit: editing, record: recording, replay: replaying, mix: mixing, join: joining }[scenario]();
 } catch (error) {
   check('the run finishes', false, error.message);
   await page.screenshot({ path: join(shots, `failure-${scenario}.png`) }).catch(() => {});

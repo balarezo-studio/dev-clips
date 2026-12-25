@@ -49,6 +49,9 @@ function start(): void {
   const library = new Library(join(testFolder ?? app.getPath('videos'), APP_NAME), ffmpeg, encoders, songsFolder(), async () => ({ ...settings.get().info, computer: await describeComputer() }));
 
   let main: BrowserWindow | null = null;
+/** Tests cannot answer a file dialog. */
+const askVideo = async (title: string) => (testFolder && process.env['CLIP_TEST_IMPORT'])
+  || (await dialog.showOpenDialog(main!, { title, properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv'] }] })).filePaths[0];
   let bar: BrowserWindow | null = null;
   const send = <K extends keyof Events>(window: BrowserWindow | null, channel: K, value: Events[K]) => {
     if (window && !window.isDestroyed()) window.webContents.send(channel, value);
@@ -109,10 +112,13 @@ function start(): void {
     'clips:rename': (id, name) => library.rename(id, name),
     'clips:delete': (id) => shell.trashItem(library.dir(id)),
     'clips:import': async () => {
-      const testFile = testFolder && process.env['CLIP_TEST_IMPORT'];
-      const file = testFile || (await dialog.showOpenDialog(main!, { title: 'Open a video', properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv'] }] })).filePaths[0];
+      const file = await askVideo('Open a video');
       if (!file) return null;
       return library.import(file, (ratio, secondsLeft) => send(main, 'progress', { task: 'import', ratio, secondsLeft, step: 'Opening the video' }));
+    },
+    'clips:append': async (id, dropped) => {
+      const file = dropped ?? (await askVideo('Add another video'));
+      return file ? library.append(id, file, (ratio, secondsLeft) => send(main, 'progress', { task: 'import', ratio, secondsLeft, step: 'Adding the video' })) : null;
     },
     'music:import': async (id, dropped) => {
       const testFile = testFolder && process.env['CLIP_TEST_MUSIC'];

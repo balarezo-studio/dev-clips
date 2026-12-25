@@ -12,6 +12,9 @@ export function commit<T>(history: History<T>, next: T, gesture: string | null =
   return { past: [...history.past, history.present].slice(-LIMIT), present: next, future: [], gesture };
 }
 
+/** Changes every step at once, for what undo must not take back. */
+export const mapHistory = <T>({ past, present, future, gesture }: History<T>, change: (value: T) => T): History<T> => ({ past: past.map(change), present: change(present), future: future.map(change), gesture });
+
 export const endGesture = <T>(history: History<T>): History<T> => (history.gesture === null ? history : { ...history, gesture: null });
 
 export function undo<T>(history: History<T>): History<T> {

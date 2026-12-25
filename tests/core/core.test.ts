@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as cmd from '@core/commands';
-import { buildGraph, segmentFrames, segments } from '@core/exportPlan';
+import { buildGraph, segments } from '@core/exportPlan';
 import { clock, preciseClock, safeFileName, uniqueName } from '@core/format';
-import { commit, createHistory, endGesture, redo, undo } from '@core/history';
+import { commit, createHistory, endGesture, mapHistory, redo, undo } from '@core/history';
 import { lastSegments } from '../../src/main/services/replay';
-import { clampFraming, createProject, framingRect, tagLabel, upgrade, type Project, type Source } from '@core/model';
+import { clampFraming, createProject, framingRect, SPEEDS, tagLabel, upgrade, type Project, type Source } from '@core/model';
 import { musicOf, SONGS } from '@core/music';
 import { lowerBitrate, planEncoding, planLevels } from '@core/quality';
 import { reportHtml } from '@core/report';
-import { clipLength, clipTimeOfSource, holdLength, locate, stepFrames, visibleNotes, lanes, playedTime, spanOf } from '@core/timeline';
+import { coverAt, placeTransitions } from '@core/transitions';
+import { clipLength, clipTimeOfSource, frameOf, holdLength, locate, stepFrames, visibleNotes, lanes, playedTime, spanOf } from '@core/timeline';
 
 const source: Source = { video: 'v.mp4', mic: 'm.webm', duration: 32, width: 2560, height: 1440, fps: 60, hasSound: true };
 const make = (over: Partial<Source> = {}): Project => createProject({ id: 'x', name: 'Test clip', createdAt: '2026-12-25T00:00:00Z', source: { ...source, ...over } });
@@ -96,7 +97,7 @@ describe('graphics', () => {
   it('are drawn while the video plays, and stay under a note', () => {
     const x = run(make(), cmd.addGraphic('g1', 10), cmd.addNote('n1', 11));
     const s = segments(x, 60, true);
-    expect(s.map((y) => [y.kind, segmentFrames(y) / 60, y.kind === 'cover' ? 0 : y.graphicIds.length])).toEqual([['play', 10, 0], ['play', 1, 1], ['hold', 2, 1], ['play', 2, 1], ['play', 19, 0]]);
+    expect(s.map((y) => [y.kind, y.frames / 60, y.kind === 'cover' ? 0 : y.graphicIds.length])).toEqual([['play', 10, 0], ['play', 1, 1], ['hold', 2, 1], ['play', 2, 1], ['play', 19, 0]]);
     const g = buildGraph({ project: x, width: 1920, height: 1080, fps: 60, withNotes: true, sound: { computer: true, voice: false, music: false } });
     expect(g.seconds).toBe(34); expect(g.overlays).toHaveLength(3);
     expect(segments(x, 60, false)).toHaveLength(1);
@@ -163,7 +164,7 @@ describe('export graph', () => {
   it('plays, holds the note and plays on', () => {
     const s = segments(cut, 60, true);
     expect(s.map((x) => x.kind)).toEqual(['play', 'play', 'hold', 'play']);
-    expect(s.reduce((n, x) => n + segmentFrames(x), 0)).toBe(28 * 60);
+    expect(s.reduce((n, x) => n + x.frames, 0)).toBe(28 * 60);
     expect(segments(cut, 60, false)).toHaveLength(2);
   });
   it('numbers the note pictures after the sound inputs', () => {
@@ -182,7 +183,7 @@ describe('export graph', () => {
     const edge = run(make(), cmd.addNote('n1', 0), cmd.addNote('n2', 31.9999));
     const s = segments(edge, 60, true);
     expect(s[0]!.kind).toBe('hold');
-    expect(s.every((x) => segmentFrames(x) > 0)).toBe(true);
+    expect(s.every((x) => x.frames > 0)).toBe(true);
   });
 });
 
@@ -194,7 +195,8 @@ describe('tags, clip info and note list', () => {
     expect(html).not.toContain('<script>'); expect(html).toContain('My &#34;Game&#34;'); expect(html).toContain('1. Bug (medium)'); expect(html).not.toContain('Recorded by');
   });
   it('opens clips saved before these fields existed', () => {
-    const { info: _, graphics: _g, music: _m, ...old } = p;
+    const { info: _, graphics: _g, music: _m, ...rest } = p;
+    const old = { ...rest, pieces: rest.pieces.map(({ muted: _u, into: _i, ...piece }) => piece) };
     const opened = upgrade({ ...old, notes: old.notes.map(({ tag: __, ...n }) => ({ ...n, hold: 1 })) } as unknown as Project);
     expect(opened.info.build).toBe(''); expect(opened.notes[0]!.tag).toBeNull(); expect(opened.graphics).toEqual([]); expect(opened.music).toBeNull(); expect(opened.notes[0]!.hold).toBe(2);
   });
@@ -216,5 +218,81 @@ describe('text', () => {
   it('makes names Windows accepts', () => {
     expect(safeFileName('a/b:c? ')).toBe('a b c'); expect(safeFileName('CON')).toBe('Clip CON'); expect(safeFileName('...')).toBe('Clip');
     expect(uniqueName('Clip', (n) => n === 'Clip')).toBe('Clip (2)');
+  });
+});
+
+describe('transitions and muted pieces', () => {
+  const cut = run(make(), cmd.cutAt(12), cmd.cutAt(18), cmd.deletePiece('p2'));
+  const into = (kind: 'fade' | 'black' | 'slide', seconds = 1) => run(cut, cmd.setTransition('p3', { kind, seconds }));
+  const sound = { computer: true, voice: false, music: false };
+  const graph = (project: Project) => buildGraph({ project, width: 1920, height: 1080, fps: 60, withNotes: true, sound });
+  it('keeps the length of the clip', () => {
+    for (const kind of ['fade', 'black', 'slide'] as const) { expect(graph(into(kind)).seconds).toBe(26); expect(segments(into(kind), 60, true).reduce((n, s) => n + s.frames, 0)).toBe(26 * 60); }
+  });
+  it('uses the last picture that stayed, never a deleted one', () => {
+    const [, over] = segments(into('fade'), 60, true);
+    expect(over).toMatchObject({ from: 18 * 60, to: 19 * 60, effect: { kind: 'fade', offset: 0, total: 60, still: { frame: 12 * 60 - 1 } } });
+  });
+  it('goes on over a graphic that begins in the middle', () => {
+    const p = run(into('slide'), cmd.addGraphic('g1', 12.5));
+    expect(segments(p, 60, true).filter((s) => s.kind === 'play' && s.effect).map((s) => (s.kind === 'play' ? s.effect!.offset : -1))).toEqual([0, 30]);
+  });
+  it('stops at a note and takes at most half of a piece', () => {
+    expect(placeTransitions(run(into('fade'), cmd.addNote('n1', 18.4)))[0]!.after).toBeCloseTo(0.4);
+    expect(placeTransitions(run(into('fade', 1.5), cmd.addNote('n1', 18)))).toEqual([]);
+    expect(placeTransitions(run(into('fade', 1.5), cmd.cutAt(13)))[0]!.after).toBeCloseTo(0.5);
+  });
+  it('goes dark before the cut and comes back after it', () => {
+    const placed = placeTransitions(into('black'));
+    expect(coverAt(placed, 11.4)).toBeNull();
+    expect(coverAt(placed, 11.75)!.cover).toEqual({ kind: 'black', opacity: 0.5 });
+    expect(coverAt(placed, 12)!.cover).toEqual({ kind: 'black', opacity: 1 });
+    expect(coverAt(placed, 12.25)!.cover).toEqual({ kind: 'black', opacity: 0.5 });
+  });
+  it('is left out for the first piece, and a new cut has none', () => {
+    expect(cmd.setTransition('p1', { kind: 'fade', seconds: 1 })(cut)).toBe(cut);
+    expect(run(into('fade'), cmd.cutAt(20)).pieces.map((p) => p.into?.kind ?? null)).toEqual([null, 'fade', null]);
+  });
+  it('silences one piece and keeps the others', () => {
+    const { filter } = graph(run(cut, cmd.setMuted('p3', true)));
+    expect(filter).toContain('asplit=1'); expect(filter).toContain('anullsrc=r=48000:cl=stereo:d=14.000000');
+    expect(run(run(cut, cmd.setMuted('p3', true)), cmd.cutAt(20)).pieces.map((p) => p.muted)).toEqual([false, true, true]);
+  });
+});
+
+describe('speed and more than one video', () => {
+  const cut = run(make(), cmd.cutAt(10));
+  const slow = run(cut, cmd.setSpeed('p1', 0.5));
+  const total = clipLength(cut);
+  it('moves the rest of the clip and goes both ways', () => {
+    expect(clipLength(slow)).toBeCloseTo(total + 10);
+    expect(locate(slow, 6)).toMatchObject({ index: 0, source: 3 });
+    expect(clipTimeOfSource(slow, 12)).toBeCloseTo(22);
+    expect(clipLength(run(cut, cmd.setSpeed('p1', 4)))).toBeCloseTo(total - 7.5);
+  });
+  it('counts and steps the frames that were recorded', () => {
+    expect(frameOf(slow, 6)).toBe(180); expect(stepFrames(slow, 6, 1)).toBeCloseTo(6 + 1 / 30); expect(frameOf(slow, stepFrames(slow, 20 - 1 / 30, 2))).toBe(601);
+  });
+  it('keeps a graphic on the same part of the video', () => {
+    const p = run(slow, cmd.addGraphic('g1', 4));
+    expect(p.graphics[0]).toMatchObject({ start: 2, end: 3.5 }); expect(spanOf(p, p.graphics[0]!)).toMatchObject({ from: 4, to: 7 });
+  });
+  it('writes the planned frames, whatever is on top', () => {
+    for (const speed of SPEEDS) for (const fps of [30, 60]) {
+      const p = run(cut, cmd.setSpeed('p2', speed), cmd.addGraphic('g1', 10.3), cmd.addNote('n1', 12.35), cmd.setTransition('p2', { kind: 'black', seconds: 0.8 }));
+      const frames = segments(p, fps, true).reduce((n, s) => n + s.frames, 0);
+      expect(Math.abs(frames - (clipLength(p) + 2) * fps)).toBeLessThanOrEqual(1);
+    }
+  });
+  it('joins two pieces only when nothing is missing between them', () => {
+    expect(run(slow, cmd.joinNext('p1')).pieces).toMatchObject([{ id: 'p1', start: 0, speed: 0.5 }]);
+    const holed = run(cut, cmd.cutAt(12), cmd.deletePiece('p2'));
+    expect(cmd.joinNext('p1')(holed)).toBe(holed);
+  });
+  it('adds a video at the end, and undo takes only the piece back', () => {
+    const longer = { ...cut.source, duration: cut.source.duration + 5 };
+    const history = commit(mapHistory(commit(createHistory(make()), cut), (p) => ({ ...p, source: longer })), run({ ...cut, source: longer }, cmd.addPiece(cut.source.duration, longer.duration)));
+    expect(clipLength(history.present)).toBeCloseTo(total + 5);
+    expect(undo(history).present).toMatchObject({ source: longer, pieces: cut.pieces });
   });
 });

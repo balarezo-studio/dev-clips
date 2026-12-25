@@ -5,7 +5,7 @@ import { createProject, upgrade, type ClipInfo, type Music, type Project, type S
 import { rename } from '@core/commands';
 import { DEFAULT_VOLUME, isSongFile } from '@core/music';
 import { clipLength } from '@core/timeline';
-import type { ClipSummary, OpenedClip, RecordingInfo } from '@shared/api';
+import type { AddedVideo, ClipSummary, OpenedClip, RecordingInfo } from '@shared/api';
 import { UserError } from '../errors';
 import type { EncoderList } from './encoders';
 import type { Ffmpeg, MediaInfo } from './ffmpeg';
@@ -13,8 +13,12 @@ import { log } from './log';
 import { writeJson } from './settings';
 
 const ID = /^[a-z0-9-]{8,40}$/;
-const MEDIA = /^(video\.(mp4|webm)|mic\.webm|music-\d{1,4}\.ogg|strip-\d{3}\.jpg)$/;
+const MEDIA = /^(video(-\d{1,4})?\.(mp4|webm)|mic(-\d{1,4})?\.webm|music-\d{1,4}\.ogg|strip(-\d{1,4})?-\d{3}\.jpg)$/;
 const PLAYABLE = { video: ['h264', 'vp8', 'vp9', 'av1'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], pixels: ['yuv420p', 'yuvj420p'] };
+
+/** A clip gets a new file every time a video is added: 1 for "video.mp4", 2 for "video-2.mp4". */
+const roundOf = (file: string) => Number(/-(\d+)\./.exec(file)?.[1] ?? 1);
+const named = (name: string, round: number) => (round > 1 ? `${name}-${round}` : name);
 
 interface PendingRecording { name: string; createdAt: string; marks: number[]; info: RecordingInfo }
 
@@ -104,9 +108,20 @@ export class Library {
 
   open(id: string): OpenedClip {
     const project = this.read(id);
+    const { video, mic } = project.source;
+    // Files from before a video was added. One that is still in use stays until the next time.
+    for (const file of readdirSync(this.dir(id))) {
+      if (/^(video|mic)[-.]/.test(file) && file !== video && file !== mic) try { rmSync(join(this.dir(id), file), { force: true }); } catch { /* in use */ }
+    }
+    return { project, media: this.media(id, project.source) };
+  }
+
+  /** What a window needs to show the clip. */
+  private media(id: string, { video, mic }: Source): OpenedClip['media'] {
     const url = (name: string) => `clip://${id}/${name}`;
-    const strip = readdirSync(this.dir(id)).filter((f) => f.startsWith('strip-')).sort().map(url);
-    return { project, media: { video: url(project.source.video), mic: project.source.mic && url(project.source.mic), strip } };
+    const pattern = new RegExp(`^${named('strip', roundOf(video))}-\\d{3}\\.jpg$`);
+    const strip = readdirSync(this.dir(id)).filter((f) => pattern.test(f)).sort().map(url);
+    return { video: url(video), mic: mic && url(mic), strip };
   }
 
   /** Raw recording files -> a clip that opens fast and can be searched frame by frame. */
@@ -172,11 +187,54 @@ export class Library {
     }
   }
 
-  private async create(id: string, name: string, createdAt: string, marks: number[], source: Source): Promise<void> {
+  /** Puts another video after the one of the clip, at its size and speed. What was there stays at the same moment. Returns where the new one begins. */
+  async append(id: string, file: string, onProgress: (ratio: number, secondsLeft: number | null) => void): Promise<AddedVideo> {
+    const dir = this.dir(id);
+    const project = this.read(id);
+    const { source } = project;
+    const media = await this.ffmpeg.probe(file);
+    if (!media.width || !media.seconds) throw new UserError('This file is not a video that can be opened.');
+    const { fps } = source;
+    const round = roundOf(source.video) + 1;
+    const video = `${named('video', round)}.mp4`, mic = source.mic && `${named('mic', round)}.webm`;
+    const width = source.width - (source.width % 2), height = source.height - (source.height % 2);
+    const frames = Math.round(source.duration * fps), added = Math.max(1, Math.round(media.seconds * fps));
+    const hasSound = source.hasSound || media.audioCodec !== null;
+    const picture = (input: number, count: number, fit: string) => `[${input}:v:0]${fit}setsar=1,fps=${fps}:start_time=0,tpad=stop_mode=clone:stop=${count},trim=end_frame=${count},format=yuv420p[v${input}]`;
+    const sound = (input: number, count: number, has: boolean) => `${has ? `[${input}:a:0]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${count / fps}` : 'anullsrc=r=48000:cl=stereo,aformat=sample_fmts=fltp'},atrim=end=${count / fps}[a${input}]`;
+    const graph = [
+      picture(0, frames, `scale=${width}:${height},`),
+      picture(1, added, `scale=${width}:${height}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,`),
+      ...(hasSound ? [sound(0, frames, source.hasSound), sound(1, added, media.audioCodec !== null), '[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]'] : ['[v0][v1]concat=n=2:v=1:a=0[v]']),
+    ].join(';');
+    const total = (frames + added) / fps;
+    try {
+      await this.ffmpeg.run(['-i', join(dir, source.video), '-i', file, '-filter_complex', graph, '-map', '[v]', ...(hasSound ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '192k'] : []),
+        ...(await this.encoders.available())[0]!.args(20_000, fps), '-pix_fmt', 'yuv420p', '-g', '30', '-movflags', '+faststart', join(dir, video)], {
+        onSeconds: (done, speed) => onProgress(Math.min(1, done / total), speed > 0 ? Math.max(0, (total - done) / speed) : null),
+      });
+      if (mic) await this.ffmpeg.run(['-i', join(dir, source.mic!), '-af', `apad=whole_dur=${total}`, '-c:a', 'libopus', '-b:a', '96k', join(dir, mic)]);
+      const ready = await this.ffmpeg.probe(join(dir, video));
+      const next: Source = { video, mic, duration: ready.seconds, width: ready.width, height: ready.height, fps, hasSound };
+      await this.drawStrip(id, next);
+      writeJson(join(dir, 'project.json'), { ...this.read(id), source: next });
+      return { source: next, media: this.media(id, next), start: frames / fps };
+    } catch (error) {
+      for (const name of [video, mic]) if (name) rmSync(join(dir, name), { force: true });
+      log('error', `Could not add: ${file}`, error);
+      throw new UserError('This video could not be added. Try another format, such as MP4.');
+    }
+  }
+
+  private async drawStrip(id: string, source: Source): Promise<void> {
     const count = Math.min(60, Math.max(12, Math.ceil(source.duration)));
     // Long videos only read key frames: the strip does not need more.
     await this.ffmpeg.run([...(source.duration > 120 ? ['-skip_frame', 'nokey'] : []), '-i', join(this.dir(id), source.video),
-      '-vf', `fps=${count / source.duration}:start_time=0:round=down,scale=640:-2`, '-frames:v', String(count), '-q:v', '4', join(this.dir(id), 'strip-%03d.jpg')]);
+      '-vf', `fps=${count / source.duration}:start_time=0:round=down,scale=640:-2`, '-frames:v', String(count), '-q:v', '4', join(this.dir(id), `${named('strip', roundOf(source.video))}-%03d.jpg`)]);
+  }
+
+  private async create(id: string, name: string, createdAt: string, marks: number[], source: Source): Promise<void> {
+    await this.drawStrip(id, source);
     writeJson(join(this.dir(id), 'project.json'), createProject({ id, name, createdAt, source, marks, info: await this.info() }));
   }
 }

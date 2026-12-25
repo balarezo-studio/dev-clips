@@ -85,6 +85,12 @@ export class App extends Store<AppState> {
     try { await this.get().editor?.importMusic(dropped); } finally { this.set({ progress: null }); }
   });
 
+  /** Null asks for a file. */
+  addVideo = (dropped: string | null) => this.attempt(async () => {
+    this.set({ progress: { task: 'import', ratio: 0, secondsLeft: null, step: 'Adding the video' } });
+    try { await this.get().editor?.addVideo(dropped); } finally { this.set({ progress: null }); }
+  });
+
   noteList = () => this.attempt(async () => {
     const { editor } = this.get();
     if (!editor) return;

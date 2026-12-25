@@ -3,7 +3,11 @@ import type { Graphic, Note, Piece, Project } from './model';
 
 export const EPSILON = 1e-4;
 
-export const pieceLength = (p: Piece) => p.end - p.start;
+/** Seconds of the recording a piece uses. */
+export const sourceLength = (p: Piece) => p.end - p.start;
+
+/** Seconds a piece takes in the clip. */
+export const pieceLength = (p: Piece) => sourceLength(p) / p.speed;
 
 /** Clip length without the time added by notes. */
 export const clipLength = (project: Project) => project.pieces.reduce((sum, p) => sum + pieceLength(p), 0);
@@ -37,7 +41,7 @@ export function spanOf(project: Project, { start, end }: Pick<Graphic, 'start' |
   let before = 0, span = null as Span | null;
   for (const p of project.pieces) {
     const a = Math.max(p.start, start), b = Math.min(p.end, end);
-    if (b - a > EPSILON) span = { from: span?.from ?? before + a - p.start, to: before + b - p.start };
+    if (b - a > EPSILON) span = { from: span?.from ?? before + (a - p.start) / p.speed, to: before + (b - p.start) / p.speed };
     before += pieceLength(p);
   }
   return span;
@@ -45,8 +49,8 @@ export function spanOf(project: Project, { start, end }: Pick<Graphic, 'start' |
 
 /** The way back, on whole frames. */
 export function sourceSpan(project: Project, { from, to }: Span): Pick<Graphic, 'start' | 'end'> {
-  const half = 0.5 / project.source.fps;
-  return { start: snapToFrame(project, locate(project, from).source), end: snapToFrame(project, locate(project, to - half).source + half) };
+  // Just before the end, or a span that ends at a cut would end in the next piece.
+  return { start: snapToFrame(project, locate(project, from).source), end: snapToFrame(project, locate(project, to - 1e-3).source) };
 }
 
 export const visibleGraphics = (project: Project) => project.graphics.flatMap((graphic) => {
@@ -75,7 +79,7 @@ export function locate(project: Project, clipTime: number): Position {
   let left = Math.max(0, clipTime);
   for (const [index, piece] of project.pieces.entries()) {
     const length = pieceLength(piece);
-    if (left < length - EPSILON) return { index, source: piece.start + left };
+    if (left < length - EPSILON) return { index, source: piece.start + left * piece.speed };
     left -= length;
   }
   const index = project.pieces.length - 1;
@@ -85,7 +89,7 @@ export function locate(project: Project, clipTime: number): Position {
 export function clipTimeOf(project: Project, { index, source }: Position): number {
   const before = project.pieces.slice(0, index).reduce((sum, p) => sum + pieceLength(p), 0);
   const piece = project.pieces[index];
-  return piece ? before + Math.min(pieceLength(piece), Math.max(0, source - piece.start)) : before;
+  return piece ? before + Math.min(pieceLength(piece), Math.max(0, source - piece.start) / piece.speed) : before;
 }
 
 /** Clip time of a source moment, or null when that moment was deleted. */
@@ -94,12 +98,21 @@ export function clipTimeOfSource(project: Project, source: number): number | nul
   return index < 0 ? null : clipTimeOf(project, { index, source });
 }
 
-/** Frame number in the clip, starting at 0. */
-export const frameOf = (project: Project, clipTime: number) => Math.round(clipTime * project.source.fps);
+/** Frames of the recording from the start of the clip. The speed does not change it, so an attack measures the same in slow motion. */
+export function frameOf(project: Project, clipTime: number): number {
+  const { index, source } = locate(project, clipTime);
+  const before = project.pieces.slice(0, index).reduce((sum, p) => sum + sourceLength(p), 0);
+  return Math.round((before + source - (project.pieces[index]?.start ?? 0)) * project.source.fps);
+}
 
-/** Moves whole frames, crossing from one piece to the next. */
+/** Moves whole frames of the recording, crossing from one piece to the next. */
 export function stepFrames(project: Project, clipTime: number, frames: number): number {
-  const frame = 1 / project.source.fps;
-  const target = (Math.round(clipTime / frame) + frames) * frame;
-  return Math.min(Math.max(0, target), Math.max(0, clipLength(project) - frame));
+  const { fps } = project.source;
+  const count = project.pieces.reduce((sum, p) => sum + sourceLength(p), 0) * fps;
+  let left = Math.min(Math.max(0, frameOf(project, clipTime) + frames), Math.max(0, count - 1)) / fps, before = 0;
+  for (const piece of project.pieces) {
+    if (left < sourceLength(piece) - EPSILON) return before + left / piece.speed;
+    left -= sourceLength(piece); before += pieceLength(piece);
+  }
+  return before;
 }

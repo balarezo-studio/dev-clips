@@ -1,6 +1,6 @@
 /** The contract between the app and its windows. Main, preload and renderer all compile against this file. */
 import type { ExportSound } from '@core/exportPlan';
-import type { ClipInfo, Music, Project } from '@core/model';
+import type { ClipInfo, Music, Project, Source } from '@core/model';
 import type { Encoding, LevelId } from '@core/quality';
 
 export type Theme = 'light' | 'dark' | 'auto';
@@ -23,6 +23,8 @@ export interface Settings {
 export interface CaptureSource { id: string; name: string; kind: 'window' | 'screen'; detail: string; thumbnail: string }
 export interface ClipSummary { id: string; name: string; createdAt: string; seconds: number; thumbnail: string }
 export interface OpenedClip { project: Project; media: { video: string; mic: string | null; strip: string[] } }
+/** The clip has a new video file with one more video at the end, from `start`. */
+export interface AddedVideo { source: Source; media: OpenedClip['media']; start: number }
 export type Track = 'video' | 'mic';
 export interface RecordingInfo { width: number; height: number; fps: number; micOffset: number; hasSound: boolean }
 export interface BarState { startedAt: number; mic: 'none' | 'on' | 'muted'; level: number; marks: number; lastMark: { number: number; seconds: number } | null; shortcuts: Partial<Shortcuts>; stopping: boolean; replay: Settings['replay']; saved: number }
@@ -56,6 +58,8 @@ export interface Requests {
   'clips:rename': (id: string, name: string) => void;
   'clips:delete': (id: string) => void;
   'clips:import': () => string | null;
+  /** Asks for a file, or takes the one that was dropped. Null when the person cancels. */
+  'clips:append': (id: string, dropped: string | null) => AddedVideo | null;
   /** Asks for a file, or takes the one that was dropped. Null when the person cancels. */
   'music:import': (id: string, dropped: string | null) => Music | null;
   'export:start': (request: ExportRequest) => ExportResult | null;

@@ -2,7 +2,7 @@
  * Every edit is a pure function Project -> Project. An edit that does not apply returns the same object,
  * so the history can tell that nothing changed. A new feature is a new command here.
  */
-import { clampFraming, FULL_PICTURE, MAX_HOLD, MIN_GRAPHIC, MIN_HOLD, type ClipInfo, type Framing, type Graphic, type Markup, type Music, type Note, type Piece, type Point, type Project, type Shape } from './model';
+import { clampFraming, FULL_PICTURE, MAX_HOLD, MIN_GRAPHIC, MIN_HOLD, type ClipInfo, type Framing, type Graphic, type Markup, type Music, type Note, type Piece, type Point, type Project, type Shape, type Transition } from './model';
 import { clipLength, locate, snapToFrame, sourceSpan, type Span } from './timeline';
 
 export type Command = (project: Project) => Project;
@@ -19,7 +19,7 @@ export const cutAt = (clipTime: number): Command => (project) => {
   const piece = project.pieces[index];
   const min = minPieceLength(project);
   if (!piece || source - piece.start < min - 1e-6 || piece.end - source < min - 1e-6) return project;
-  const right: Piece = { ...piece, id: nextId('p', project.pieces), start: source };
+  const right: Piece = { ...piece, id: nextId('p', project.pieces), start: source, into: null };
   return { ...project, pieces: project.pieces.toSpliced(index, 1, { ...piece, end: source }, right) };
 };
 
@@ -36,6 +36,34 @@ const mapPiece = (project: Project, id: string, change: (p: Piece) => Piece): Pr
 
 export const setFraming = (id: string, framing: Framing): Command => (project) =>
   mapPiece(project, id, (p) => ({ ...p, framing: clampFraming(framing) }));
+
+export const setMuted = (id: string, muted: boolean): Command => (project) => mapPiece(project, id, (p) => ({ ...p, muted }));
+
+/** The rest of the clip moves: slow motion makes it longer. */
+export const setSpeed = (id: string, speed: number): Command => (project) => mapPiece(project, id, (p) => (p.speed === speed ? p : { ...p, speed }));
+
+/** Two pieces can be one again when nothing between them was deleted. */
+export const canJoin = ({ pieces, source }: Project, id: string): boolean => {
+  const index = pieces.findIndex((p) => p.id === id), piece = pieces[index], next = pieces[index + 1];
+  return !!piece && !!next && Math.abs(next.start - piece.end) < 0.5 / source.fps;
+};
+
+/** Undoes the cut after a piece. Its zoom, sound and speed are used for both. */
+export const joinNext = (id: string): Command => (project) => {
+  if (!canJoin(project, id)) return project;
+  const index = project.pieces.findIndex((p) => p.id === id);
+  return { ...project, pieces: project.pieces.toSpliced(index, 2, { ...project.pieces[index]!, end: project.pieces[index + 1]!.end }) };
+};
+
+/** A stretch of the source that is not in the clip yet, such as a video that was just added. */
+export const addPiece = (start: number, end: number): Command => (project) =>
+  ({ ...project, pieces: [...project.pieces, { id: nextId('p', project.pieces), start, end, framing: FULL_PICTURE, muted: false, speed: 1, into: null }] });
+
+/** Between a piece and the one before it. Null leaves a plain cut. */
+export const setTransition = (id: string, into: Transition | null): Command => (project) =>
+  project.pieces[0]?.id === id ? project : mapPiece(project, id, (p) => ({ ...p, into }));
+
+export const transitionToAll = (into: Transition): Command => (project) => ({ ...project, pieces: project.pieces.map((p, i) => (i ? { ...p, into } : p)) });
 
 export const showFullPicture = (id: string): Command => setFraming(id, FULL_PICTURE);
 
