@@ -4,7 +4,7 @@
  * Needs Playwright and vendor/<platform>/ffmpeg. Sound output is muted.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -149,7 +149,11 @@ async function editing() {
   await shot('done');
   console.log(`Encoders: ${encoders()}`);
   check('the file is on the clipboard', await page.getByText('Copied. Paste it anywhere.').isVisible());
-  if (process.platform === 'win32') check('Windows can paste it', execFileSync('powershell.exe', ['-NoProfile', '-Sta', '-Command', '(Get-Clipboard -Format FileDropList).FullName'], { encoding: 'utf8' }).trim() === light);
+  if (process.platform === 'win32') {
+    // Both as long names: the temporary folder can come as RUNNER~1.
+    const pasted = execFileSync('powershell.exe', ['-NoProfile', '-Sta', '-Command', '[Console]::OutputEncoding = [Text.Encoding]::UTF8; (Get-Clipboard -Format FileDropList).FullName'], { encoding: 'utf8' }).trim();
+    check('Windows can paste it', pasted !== '' && realpathSync.native(pasted) === realpathSync.native(light), pasted || 'the clipboard has no file');
+  }
   check('Extra light stays under 10 MB', statSync(light).size < 10e6, `${(statSync(light).size / 1e6).toFixed(1)} MB`);
   const media = info(light);
   check('length = pieces + note', Math.abs(media.seconds - kept) < 0.5, `${media.seconds} s, expected ${kept.toFixed(2)}`);
