@@ -1,5 +1,5 @@
 /** Maths between clip time (what the viewer sees) and source time (the recorded file). */
-import type { Note, Piece, Project } from './model';
+import type { Graphic, Note, Piece, Project } from './model';
 
 export const EPSILON = 1e-4;
 
@@ -21,6 +21,45 @@ export function notesInPiece(project: Project, piece: Piece): Note[] {
 export const visibleNotes = (project: Project) => project.pieces.flatMap((p) => notesInPiece(project, p));
 
 export const holdLength = (project: Project) => visibleNotes(project).reduce((sum, n) => sum + n.hold, 0);
+
+/** Graphics on the picture at a source moment, the first one drawn first. */
+export const graphicsAt = (project: Project, source: number) => project.graphics.filter((g) => source >= g.start - EPSILON && source < g.end - EPSILON);
+
+/** Clip times. `to` is not included. */
+export interface Span { from: number; to: number }
+
+/** Where a graphic is in the clip, or null when its whole stretch was deleted. It continues over a cut. */
+export function spanOf(project: Project, { start, end }: Pick<Graphic, 'start' | 'end'>): Span | null {
+  let before = 0, span = null as Span | null;
+  for (const p of project.pieces) {
+    const a = Math.max(p.start, start), b = Math.min(p.end, end);
+    if (b - a > EPSILON) span = { from: span?.from ?? before + a - p.start, to: before + b - p.start };
+    before += pieceLength(p);
+  }
+  return span;
+}
+
+/** The way back, on whole frames. */
+export function sourceSpan(project: Project, { from, to }: Span): Pick<Graphic, 'start' | 'end'> {
+  const half = 0.5 / project.source.fps;
+  return { start: snapToFrame(project, locate(project, from).source), end: snapToFrame(project, locate(project, to - half).source + half) };
+}
+
+export const visibleGraphics = (project: Project) => project.graphics.flatMap((graphic) => {
+  const span = spanOf(project, graphic);
+  return span ? [{ graphic, ...span }] : [];
+});
+
+/** Rows for blocks that share a moment: each takes the first free one. */
+export function lanes(spans: Span[]): number[] {
+  const ends: number[] = [], out: number[] = [];
+  for (const [i, { from, to }] of [...spans.entries()].sort(([, a], [, b]) => a.from - b.from)) {
+    const free = ends.findIndex((end) => end <= from + EPSILON);
+    out[i] = free < 0 ? ends.length : free;
+    ends[out[i]!] = to;
+  }
+  return out;
+}
 
 /** Cuts, notes and the playhead sit on whole frames of the video. */
 export const snapToFrame = (project: Project, source: number) => Math.round(source * project.source.fps) / project.source.fps;

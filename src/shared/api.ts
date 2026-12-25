@@ -26,7 +26,7 @@ export interface OpenedClip { project: Project; media: { video: string; mic: str
 export type Track = 'video' | 'mic';
 export interface RecordingInfo { width: number; height: number; fps: number; micOffset: number; hasSound: boolean }
 export interface BarState { startedAt: number; mic: 'none' | 'on' | 'muted'; level: number; marks: number; lastMark: { number: number; seconds: number } | null; shortcuts: Partial<Shortcuts>; stopping: boolean; replay: Settings['replay']; saved: number }
-export interface ExportRequest { id: string; level: LevelId; sound: ExportSound; notes: boolean; cover: boolean; overlays: ArrayBuffer[] }
+export interface ExportRequest { id: string; level: LevelId; sound: ExportSound; /** Graphics and notes. */ notes: boolean; cover: boolean; overlays: ArrayBuffer[] }
 export interface ExportResult { path: string; name: string; bytes: number; seconds: number; level: LevelId; encoding: Encoding; copied: boolean }
 export interface Progress { task: 'export' | 'import'; ratio: number; secondsLeft: number | null; step: string }
 export interface AppInfo { name: string; version: string; platform: string; clipsFolder: string }

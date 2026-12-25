@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import * as edit from '@core/commands';
-import { clampFraming, framingRect, MAX_ZOOM, type Framing, type Note, type Point, type Shape } from '@core/model';
-import { drawNote } from '../../lib/drawNote';
+import { clampFraming, framingRect, MAX_ZOOM, type Framing, type Point, type Shape } from '@core/model';
+import { drawNote, type Drawing } from '../../lib/drawNote';
 import { drag, fit, useSize } from '../../lib/hooks';
 import { useStore } from '../../lib/store';
 import type { EditorSession } from '../../state/editor';
@@ -22,7 +22,7 @@ export function Stage({ session }: { session: EditorSession }) {
   useEffect(() => { session.player.attach(video.current, mic.current); return () => session.player.attach(null, null); }, [session]);
 
   const note = mode === 'frame' ? null : holding ? notes.find((n) => n.id === holding) ?? null : session.noteHere();
-  const shown: Note | null = draft ? { ...(note ?? { id: '', time: 0, hold: 2, shapes: [], label: { text: '', at: null, size: 1 }, tag: null, severity: 'medium' as const }), shapes: [...(note?.shapes ?? []), draft] } : note;
+  const shown: Drawing[] = mode === 'frame' ? [] : [...session.graphicsHere(), ...(note ? [note] : []), ...(draft ? [{ shapes: [draft], label: { text: '', at: null, size: 1 } }] : [])];
 
   const point = (event: { clientX: number; clientY: number }): Point => {
     const r = video.current!.parentElement!.parentElement!.getBoundingClientRect();
@@ -36,8 +36,11 @@ export function Stage({ session }: { session: EditorSession }) {
     const { tool } = session.get();
     const from = point(event);
     if (tool === 'text') {
-      session.editNote((id) => edit.moveLabel(id, from), 'label');
-      drag((e) => session.editNote((id) => edit.moveLabel(id, point(e)), 'label'), () => { session.endGesture(); document.getElementById('note-text')?.focus(); });
+      const selected = session.graphic();
+      const place = (to: Point, fresh = false) => mode === 'graphic' ? session.editGraphic((id) => edit.moveLabel(id, to), 'label', fresh) : session.editNote((id) => edit.moveLabel(id, to), 'label');
+      // A selected graphic that is not on the picture stays as it is.
+      place(from, !selected || !session.graphicsHere().includes(selected));
+      drag((e) => place(point(e)), () => { session.endGesture(); document.getElementById('markup-text')?.focus(); });
       return;
     }
     const scale = view.w;
@@ -61,15 +64,21 @@ export function Stage({ session }: { session: EditorSession }) {
           <video ref={video} src={session.media.video} crossOrigin="anonymous" preload="auto" disablePictureInPicture onContextMenu={(e) => e.preventDefault()} />
         </div>
         {session.media.mic && <audio ref={mic} src={session.media.mic} preload="auto" />}
-        {shown && size.width > 0 && <NoteCanvas note={shown} view={view} {...size} />}
-        {mode === 'note' && !holding && <div className="draw-area" data-testid="draw" onPointerDown={draw} />}
+        {shown.length > 0 && size.width > 0 && <Drawings drawings={shown} view={view} {...size} />}
+        {(mode === 'note' || mode === 'graphic') && !holding && <div className="draw-area" data-testid="draw" onPointerDown={draw} />}
         {mode === 'frame' && <FrameBox session={session} pieceId={piece.id} framing={piece.framing} {...size} />}
       </div>
     </div>
   );
 }
 
-function NoteCanvas({ note, view, width, height }: { note: Note; view: ReturnType<typeof framingRect>; width: number; height: number }) {
+interface DrawingsProps { drawings: Drawing[]; view: ReturnType<typeof framingRect>; width: number; height: number }
+
+const sameDrawings = (a: DrawingsProps, b: DrawingsProps) => a.width === b.width && a.height === b.height && a.view.x === b.view.x && a.view.y === b.view.y && a.view.w === b.view.w
+  && a.drawings.length === b.drawings.length && a.drawings.every((d, i) => d === b.drawings[i]);
+
+/** The stage renders on every frame while it plays; this only when the drawings change. */
+const Drawings = memo(function Drawings({ drawings, view, width, height }: DrawingsProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const target = canvas.current!;
@@ -78,14 +87,15 @@ function NoteCanvas({ note, view, width, height }: { note: Note; view: ReturnTyp
     const paint = () => {
       if (!live) return;
       target.width = Math.round(width * ratio); target.height = Math.round(height * ratio);
-      drawNote(target.getContext('2d')!, note, view, target.width, target.height);
+      const ctx = target.getContext('2d')!;
+      for (const drawing of drawings) drawNote(ctx, drawing, view, target.width, target.height);
     };
     paint();
     if (!document.fonts.check('700 20px Inter')) void document.fonts.load('700 20px Inter').then(paint);
     return () => { live = false; };
   });
   return <canvas ref={canvas} className="note-canvas" />;
-}
+}, sameDrawings);
 
 const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 

@@ -102,6 +102,32 @@ async function editing() {
   check('only that piece changed', (await page.locator('.tag').first().innerText()).includes('Full picture'));
   await shot('frame');
 
+  // Two graphics over the video: an arrow with a text, stretched, and a circle at the same moment.
+  await page.keyboard.press('g');
+  await page.getByTestId('ruler').click({ position: { x: 90, y: 15 } });
+  await dragOn('draw', [0.2, 0.2], [0.4, 0.4]);
+  await page.getByLabel('Graphic text').fill('Foot slides here');
+  const onScreen = async () => Number(await page.getByLabel('On screen for').inputValue());
+  check('a graphic stays 3 s', Math.abs(await onScreen() - 3) < 0.05, `${await onScreen()} s`);
+  const edge = await page.getByTestId('edge-to').boundingBox();
+  await page.mouse.move(edge.x + 5, edge.y + 10); await page.mouse.down(); await page.mouse.move(edge.x + 105, edge.y + 10, { steps: 5 }); await page.mouse.up();
+  const stretched = await onScreen();
+  check('dragging its end stretches it', stretched > 3.8, `${stretched} s`);
+  await page.getByRole('radio', { name: 'Circle' }).click();
+  await dragOn('draw', [0.6, 0.3], [0.75, 0.6]);
+  check('each drawing is its own block', (await page.getByTestId('block').count()) === 2);
+  await shot('graphics');
+  const [fullWidth, fullHeight] = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0], size = w.getSize(); w.setSize(960, 600); return size; });
+  await shot('small-graphics');
+  await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [fullWidth, fullHeight]);
+  await page.waitForTimeout(300);
+  const graphicAt = (await page.locator('.side-panel .mono').innerText()).split(' – ')[0].split(':').reduce((m, s) => m * 60 + Number(s), 0);
+  await page.keyboard.press('Delete');
+  check('Del removes the graphic', (await page.getByTestId('block').count()) === 1);
+  await page.keyboard.press('Control+z');
+  await page.mouse.click(...await at('strip', 0.7, 0.6));
+  await page.getByRole('radio', { name: 'Arrow' }).click();
+
   // Note with an arrow, a circle and a text.
   await page.keyboard.press('n');
   await dragOn('draw', [0.75, 0.38], [0.62, 0.62]);
@@ -170,6 +196,11 @@ async function editing() {
   check('the arrow is in the video while it holds', colour[0] > 150 && colour[2] < 110, colour.join(','));
   const whole = [0.1, 0.5, 1.5, 1.9].map((t) => pixel(light, noteAt + t, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6));
   check('from the start to the end of the 2 s', whole.every((c) => c.every((v, i) => Math.abs(v - colour[i]) < 25)), whole.map((c) => c.join(',')).join(' | '));
+  const line = [-0.3, 0.3, 2, stretched - 0.3, stretched + 0.3].map((t) => pixel(light, graphicAt + t, Math.round(w * 0.25) - 2, Math.round(h * 0.25) - 2, 4, 4)).map((c) => c[0] > 150 && c[2] < 110);
+  check('the graphic is there for its whole stretch, and only then', line.join() === 'false,true,true,true,false', line.join());
+  const picture = (time) => execFileSync(ffmpeg, ['-v', 'error', '-ss', String(time), '-i', light, '-frames:v', '1', '-vf', 'scale=160:-2', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  check('the video plays under it', !picture(graphicAt + 0.5).equals(picture(graphicAt + 1.5)));
+  execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', String(graphicAt + 1), '-i', light, '-frames:v', '1', join(shots, 'exported-graphic.png')]);
   const after = pixel(light, noteAt + 2.3, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
   check('and gone after', Math.abs(after[0] - colour[0]) + Math.abs(after[1] - colour[1]) > 40, after.join(','));
   if (/Audio:/.test(media.text)) check('silence while the picture holds', loud(light, noteAt + 0.3, 1.4) < -60);

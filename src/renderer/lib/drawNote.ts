@@ -1,5 +1,5 @@
-/** Draws a note. The preview, the exported video and the copied image all use this one function. */
-import { tagLabel, type Note, type Point, type Project, type Rect, type Shape } from '@core/model';
+/** Draws a graphic or a note. The preview, the exported video and the copied image all use this one function. */
+import { tagLabel, type Markup, type Note, type Point, type Project, type Rect, type Shape } from '@core/model';
 import { infoLines } from '@core/report';
 
 export const NOTE_COLOR = '#FF9F0A';
@@ -7,7 +7,9 @@ const INK = '#1c1c1e';
 /** Sizes are for a picture 554 px tall, the size in the approved design. */
 const REFERENCE = 554;
 
-export function drawNote(ctx: CanvasRenderingContext2D, note: Note, view: Rect, width: number, height: number): void {
+export type Drawing = Markup & Partial<Pick<Note, 'tag' | 'severity'>>;
+
+export function drawNote(ctx: CanvasRenderingContext2D, note: Drawing, view: Rect, width: number, height: number): void {
   const at = (p: Point) => ({ x: ((p.x - view.x) / view.w) * width, y: ((p.y - view.y) / view.h) * height });
   const unit = (size: number) => ((height / view.h) * size) / REFERENCE;
   ctx.save();
@@ -29,7 +31,7 @@ export function drawNote(ctx: CanvasRenderingContext2D, note: Note, view: Rect, 
     }
     ctx.stroke();
   }
-  const tag = tagLabel(note);
+  const tag = tagLabel({ tag: note.tag ?? null, severity: note.severity ?? 'medium' });
   const text = note.label.text.trim();
   if (text || tag) {
     const u = unit(note.label.size);
@@ -98,11 +100,11 @@ export async function coverPicture(project: Project, appName: string, width: num
   });
 }
 
-export async function notePicture(note: Note, view: Rect, width: number, height: number, video?: HTMLVideoElement, type?: 'image/png' | 'image/jpeg'): Promise<ArrayBuffer> {
+export async function notePicture(drawings: Drawing[], view: Rect, width: number, height: number, video?: HTMLVideoElement, type?: 'image/png' | 'image/jpeg'): Promise<ArrayBuffer> {
   await document.fonts.load('700 20px Inter');
   return toPicture(width, height, (ctx) => {
     if (video) ctx.drawImage(video, view.x * video.videoWidth, view.y * video.videoHeight, view.w * video.videoWidth, view.h * video.videoHeight, 0, 0, width, height);
-    drawNote(ctx, note, view, width, height);
+    for (const drawing of drawings) drawNote(ctx, drawing, view, width, height);
   }, type);
 }
 

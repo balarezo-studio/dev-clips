@@ -1,8 +1,8 @@
 import * as edit from '@core/commands';
-import { clock } from '@core/format';
-import { framingRect, MAX_ZOOM, TAGS, type HoldSeconds, type Severity } from '@core/model';
-import { clipTimeOf, pieceLength, visibleNotes } from '@core/timeline';
-import { Button, Segmented, Thumb } from '../../components/ui';
+import { clock, preciseClock } from '@core/format';
+import { framingRect, MAX_HOLD, MAX_ZOOM, MIN_GRAPHIC, MIN_HOLD, TAGS, type Severity } from '@core/model';
+import { clipLength, clipTimeOf, graphicsAt, pieceLength, spanOf, visibleNotes } from '@core/timeline';
+import { Button, Seconds, Segmented, Thumb } from '../../components/ui';
 import { call } from '../../lib/bridge';
 import { notePicture } from '../../lib/drawNote';
 import { useStore } from '../../lib/store';
@@ -51,8 +51,30 @@ export function FramePanel({ session }: { session: EditorSession }) {
 
 const TOOLS: { value: Tool; icon: Tool; name: string }[] = [{ value: 'arrow', icon: 'arrow', name: 'Arrow' }, { value: 'ellipse', icon: 'ellipse', name: 'Circle' }, { value: 'pencil', icon: 'pencil', name: 'Pencil' }, { value: 'text', icon: 'text', name: 'Place the text' }];
 
+const ToolPicker = ({ session }: { session: EditorSession }) => <Segmented className="tools" label="Drawing tool" value={useStore(session).tool} options={TOOLS} onChange={(tool) => session.set({ tool })} />;
+
+export function GraphicPanel({ session }: { session: EditorSession }) {
+  const { project } = session;
+  const graphic = session.graphic();
+  const span = graphic && spanOf(project, graphic);
+  return (
+    <>
+      <div className="row"><h2 className="grow">{graphic ? 'Graphic' : 'New graphic'}</h2>{graphic && <>
+        <Button icon="plus" aria-label="New graphic" title="New graphic" className="ghost" onClick={() => session.selectGraphic(null)} />
+        <Button icon="trash" danger aria-label="Delete graphic" title="Delete graphic (Del)" className="ghost" onClick={() => session.deleteSelected()} /></>}</div>
+      <ToolPicker session={session} />
+      <textarea id="markup-text" placeholder="Write a text" aria-label="Graphic text" maxLength={200} value={graphic?.label.text ?? ''}
+        onChange={(e) => session.editGraphic((id, size) => edit.setText(id, e.target.value, size), 'text')} onBlur={session.endGesture} />
+      {graphic && span && <>
+        <div className="row"><b className="grow">On screen for</b><Seconds label="On screen for" value={span.to - span.from} min={MIN_GRAPHIC} max={clipLength(project) - span.from} onChange={(length) => session.apply(edit.setGraphicSpan(graphic.id, { from: span.from, to: span.from + length }))} /></div>
+        <small className="tight mono">{preciseClock(span.from)} – {preciseClock(span.to)}</small></>}
+      <span className="grow" />
+      <small>{graphic ? 'The video keeps playing under it. Drag the block under the video strip to move it, or an end to stretch it.' : 'Draw on the picture or write a text. It stays over the video while it plays.'}</small>
+    </>
+  );
+}
+
 export function NotePanel({ session, app }: { session: EditorSession; app: App }) {
-  const { tool } = useStore(session);
   const { progress } = useStore(app);
   const { project } = session;
   const note = session.noteHere();
@@ -60,24 +82,25 @@ export function NotePanel({ session, app }: { session: EditorSession; app: App }
   const copy = () => app.attempt(async () => {
     const video = document.querySelector('video')!;
     const view = framingRect(session.here().piece.framing);
-    await call('image:copy', await notePicture(note!, view, Math.round(view.w * project.source.width / 2) * 2, Math.round(view.h * project.source.height / 2) * 2, video));
+    await call('image:copy', await notePicture([...graphicsAt(project, note!.time), note!], view, Math.round(view.w * project.source.width / 2) * 2, Math.round(view.h * project.source.height / 2) * 2, video));
   });
   return (
     <>
       <div className="row"><h2 className="grow">{note ? `Note ${number}` : 'New note'}</h2>{note && <Button icon="trash" danger aria-label="Delete note" title="Delete note (Del)" className="ghost" onClick={() => session.deleteSelected()} />}</div>
-      <Segmented className="tools" label="Drawing tool" value={tool} options={TOOLS} onChange={(value) => session.set({ tool: value })} />
-      <textarea id="note-text" placeholder="Write what you see here" aria-label="Note text" maxLength={200} value={note?.label.text ?? ''}
-        onChange={(e) => session.editNote((id, size) => edit.setNoteText(id, e.target.value, size), 'text')} onBlur={session.endGesture} />
+      <ToolPicker session={session} />
+      <textarea id="markup-text" placeholder="Write what you see here" aria-label="Note text" maxLength={200} value={note?.label.text ?? ''}
+        onChange={(e) => session.editNote((id, size) => edit.setText(id, e.target.value, size), 'text')} onBlur={session.endGesture} />
       <div className="tags" role="group" aria-label="Tag">{TAGS.map((t) => <button key={t.id} type="button" aria-pressed={note?.tag === t.id} onClick={() => session.editNote((id) => edit.setTag(id, t.id))}>{t.name}</button>)}</div>
       {note?.tag === 'bug' && <Segmented<Severity> className="severity" label="How serious is it" value={note.severity} options={[{ value: 'high', text: 'High' }, { value: 'medium', text: 'Medium' }, { value: 'low', text: 'Low' }]} onChange={(severity) => session.editNote((id) => edit.setSeverity(id, severity))} />}
       <b>Hold the picture for</b>
-      <Segmented<HoldSeconds> className="holds" label="Hold the picture for" value={note?.hold ?? 2} options={[{ value: 1, text: '1 s' }, { value: 2, text: '2 s' }, { value: 4, text: '4 s' }]} onChange={(hold) => session.editNote((id) => edit.setHold(id, hold))} />
+      <div className="row"><Segmented<number> className="holds" label="Hold the picture for" value={note?.hold ?? MIN_HOLD} options={[2, 3, 5].map((value) => ({ value, text: `${value} s` }))} onChange={(hold) => session.editNote((id) => edit.setHold(id, hold))} />
+        <Seconds label="Seconds" value={note?.hold ?? MIN_HOLD} min={MIN_HOLD} max={MAX_HOLD} onChange={(hold) => session.editNote((id) => edit.setHold(id, hold))} /></div>
       <div className="row pair">
         <Button disabled={!note} onClick={() => void copy()}>Copy as image</Button>
         <Button title="A PDF with every note and its picture" disabled={!visibleNotes(project).length || progress !== null} onClick={() => void app.noteList()}>{progress ? 'Saving…' : 'Save note list'}</Button>
       </div>
       <span className="grow" />
-      <small>{note ? 'The note is attached to the picture. If you change the frame of this piece, the note moves and scales with it.' : 'Draw on the picture or write a text. The video stops here for a moment so people can read it.'}</small>
+      <small>{note ? 'The note follows the picture if you change the frame of this piece.' : 'Draw on the picture or write a text. The video stops here for at least 2 s, so people can read it.'}</small>
     </>
   );
 }

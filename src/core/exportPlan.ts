@@ -8,24 +8,31 @@ export const COVER_SECONDS = 2;
 export interface ExportSound { computer: boolean; voice: boolean }
 
 export type Segment =
-  | { kind: 'play'; from: number; to: number; framing: Framing }
+  | { kind: 'play'; from: number; to: number; framing: Framing; graphicIds: string[] }
   | { kind: 'cover'; frames: number }
-  | { kind: 'hold'; frame: number; frames: number; framing: Framing; noteId: string };
+  | { kind: 'hold'; frame: number; frames: number; framing: Framing; graphicIds: string[]; noteId: string };
 
 /** The clip as whole frames, so cuts and sound never drift apart. */
 export function segments(project: Project, fps: number, withNotes: boolean, withCover = false): Segment[] {
   const out: Segment[] = withCover ? [{ kind: 'cover', frames: COVER_SECONDS * fps }] : [];
   const last = Math.max(1, Math.round(project.source.duration * fps));
+  const graphics = withNotes ? project.graphics.map((g) => ({ id: g.id, from: Math.round(g.start * fps), to: Math.round(g.end * fps) })) : [];
+  const idsAt = (frame: number) => graphics.filter((g) => g.from <= frame && frame < g.to).map((g) => g.id);
+  /** A new segment wherever a graphic comes or goes. */
+  const play = (from: number, to: number, framing: Framing) => {
+    const stops = [...new Set(graphics.flatMap((g) => [g.from, g.to]))].filter((f) => f > from && f < to).sort((a, b) => a - b);
+    [...stops, to].reduce((start, stop) => { out.push({ kind: 'play', from: start, to: stop, framing, graphicIds: idsAt(start) }); return stop; }, from);
+  };
   for (const piece of project.pieces) {
     let from = Math.round(piece.start * fps);
     const end = Math.min(last, Math.round(piece.end * fps));
     for (const note of withNotes ? notesInPiece(project, piece) : []) {
       const frame = Math.min(Math.max(from, Math.floor(note.time * fps + 1e-3)), last - 1);
-      if (frame > from) out.push({ kind: 'play', from, to: frame, framing: piece.framing });
-      out.push({ kind: 'hold', frame, frames: note.hold * fps, framing: piece.framing, noteId: note.id });
+      if (frame > from) play(from, frame, piece.framing);
+      out.push({ kind: 'hold', frame, frames: Math.round(note.hold * fps), framing: piece.framing, graphicIds: idsAt(frame), noteId: note.id });
       from = frame;
     }
-    if (end > from) out.push({ kind: 'play', from, to: end, framing: piece.framing });
+    if (end > from) play(from, end, piece.framing);
   }
   return out;
 }
@@ -47,7 +54,7 @@ export interface Graph {
   hasSound: boolean;
   seconds: number;
   /** Pictures in input order. The caller adds one per entry after the video (and the voice, when used). */
-  overlays: ({ kind: 'cover' } | { kind: 'note'; noteId: string; framing: Framing })[];
+  overlays: ({ kind: 'cover' } | { kind: 'drawing'; graphicIds: string[]; noteId: string | null; framing: Framing })[];
 }
 
 const RATE = 48_000;
@@ -77,14 +84,17 @@ export function buildGraph({ project, width, height, fps, sound, withNotes, with
     const r = framingRect(segment.framing);
     const crop = `crop=iw*${r.w.toFixed(6)}:ih*${r.h.toFixed(6)}:iw*${r.x.toFixed(6)}:ih*${r.y.toFixed(6)}`;
     const look = `${segment.framing.zoom > 1 ? `${crop},` : ''}scale=${width}:${height}:flags=lanczos,setsar=1`;
-    if (segment.kind === 'play') {
-      lines.push(`[s${i}]trim=start_frame=${segment.from}:end_frame=${segment.to},setpts=PTS-STARTPTS,${look},format=yuv420p[v${i}]`);
-    } else {
-      const input = firstOverlay + overlays.length;
-      overlays.push({ kind: 'note', noteId: segment.noteId, framing: segment.framing });
-      lines.push(`[s${i}]trim=start_frame=${segment.frame}:end_frame=${segment.frame + 1},setpts=PTS-STARTPTS,${look}[h${i}]`);
-      lines.push(`[h${i}][${input}:v]overlay=format=auto,format=yuv420p,tpad=stop_mode=clone:stop=${segment.frames - 1}[v${i}]`);
+    const held = segment.kind === 'hold';
+    const [from, to] = held ? [segment.frame, segment.frame + 1] : [segment.from, segment.to];
+    const trim = `[s${i}]trim=start_frame=${from}:end_frame=${to},setpts=PTS-STARTPTS,${look}`;
+    if (!held && !segment.graphicIds.length) {
+      lines.push(`${trim},format=yuv420p[v${i}]`);
+      return;
     }
+    const input = firstOverlay + overlays.length;
+    overlays.push({ kind: 'drawing', graphicIds: segment.graphicIds, noteId: held ? segment.noteId : null, framing: segment.framing });
+    // The picture has one frame; overlay repeats it until the video ends.
+    lines.push(`${trim}[h${i}]`, `[h${i}][${input}:v]overlay=format=auto,format=yuv420p${held ? `,tpad=stop_mode=clone:stop=${segment.frames - 1}` : ''}[v${i}]`);
   });
 
   if (hasSound) {

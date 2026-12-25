@@ -2,8 +2,8 @@
  * Every edit is a pure function Project -> Project. An edit that does not apply returns the same object,
  * so the history can tell that nothing changed. A new feature is a new command here.
  */
-import { clampFraming, FULL_PICTURE, type ClipInfo, type Framing, type Note, type Piece, type Point, type Project, type Shape } from './model';
-import { locate, snapToFrame } from './timeline';
+import { clampFraming, FULL_PICTURE, MAX_HOLD, MIN_GRAPHIC, MIN_HOLD, type ClipInfo, type Framing, type Graphic, type Markup, type Note, type Piece, type Point, type Project, type Shape } from './model';
+import { clipLength, locate, snapToFrame, sourceSpan, type Span } from './timeline';
 
 export type Command = (project: Project) => Project;
 
@@ -46,7 +46,7 @@ export const framingToAll = (id: string): Command => (project) => {
 
 export const addNote = (id: string, time: number): Command => (project) => {
   if (project.notes.some((n) => n.id === id)) return project;
-  const note: Note = { id, time, hold: 2, shapes: [], label: { text: '', at: null, size: 1 }, tag: null, severity: 'medium' };
+  const note: Note = { id, time, hold: MIN_HOLD, shapes: [], label: { text: '', at: null, size: 1 }, tag: null, severity: 'medium' };
   return { ...project, notes: [...project.notes, note].sort((a, b) => a.time - b.time) };
 };
 
@@ -55,17 +55,49 @@ const mapNote = (project: Project, id: string, change: (n: Note) => Note): Proje
     ? { ...project, notes: project.notes.map((n) => (n.id === id ? change(n) : n)) }
     : project;
 
+const GRAPHIC_SECONDS = 3;
+
+/** Clip times inside the clip, never shorter than a graphic can be. */
+function fitSpan(project: Project, { from, to }: Span): Span {
+  const length = clipLength(project), min = Math.min(MIN_GRAPHIC, length);
+  const start = Math.min(Math.max(0, from), length - min);
+  return { from: start, to: Math.min(length, Math.max(start + min, to)) };
+}
+
+/** Starts at a clip time and stays for a few seconds, or until the clip ends. */
+export const addGraphic = (id: string, clipTime: number): Command => (project) => {
+  if (project.graphics.some((g) => g.id === id)) return project;
+  const graphic: Graphic = { id, ...sourceSpan(project, fitSpan(project, { from: clipTime, to: clipTime + GRAPHIC_SECONDS })), shapes: [], label: { text: '', at: null, size: 1 } };
+  return { ...project, graphics: [...project.graphics, graphic] };
+};
+
+const mapGraphic = (project: Project, id: string, change: (g: Graphic) => Graphic): Project =>
+  project.graphics.some((g) => g.id === id) ? { ...project, graphics: project.graphics.map((g) => (g.id === id ? change(g) : g)) } : project;
+
+/** Moves or stretches a graphic, in clip times. */
+export const setGraphicSpan = (id: string, span: Span): Command => (project) => {
+  const next = sourceSpan(project, fitSpan(project, span));
+  return project.graphics.some((g) => g.id === id && g.start === next.start && g.end === next.end) ? project : mapGraphic(project, id, (g) => ({ ...g, ...next }));
+};
+
+export const deleteGraphic = (id: string): Command => (project) =>
+  project.graphics.some((g) => g.id === id) ? { ...project, graphics: project.graphics.filter((g) => g.id !== id) } : project;
+
+/** Shapes and text work the same in a note and in a graphic. */
+const mapMarkup = (project: Project, id: string, change: <T extends Markup>(m: T) => T): Project => mapGraphic(mapNote(project, id, change), id, change);
+
 export const addShape = (id: string, shape: Shape): Command => (project) =>
-  mapNote(project, id, (n) => ({ ...n, shapes: [...n.shapes, shape] }));
+  mapMarkup(project, id, (n) => ({ ...n, shapes: [...n.shapes, shape] }));
 
 /** `size` is 1/zoom of the framing in use, so the text looks the same size wherever it is written. */
-export const setNoteText = (id: string, text: string, size: number): Command => (project) =>
-  mapNote(project, id, (n) => ({ ...n, label: { ...n.label, text, size: n.label.text ? n.label.size : size } }));
+export const setText = (id: string, text: string, size: number): Command => (project) =>
+  mapMarkup(project, id, (n) => ({ ...n, label: { ...n.label, text, size: n.label.text ? n.label.size : size } }));
 
 export const moveLabel = (id: string, at: Point): Command => (project) =>
-  mapNote(project, id, (n) => ({ ...n, label: { ...n.label, at } }));
+  mapMarkup(project, id, (n) => ({ ...n, label: { ...n.label, at } }));
 
-export const setHold = (id: string, hold: Note['hold']): Command => (project) => mapNote(project, id, (n) => ({ ...n, hold }));
+export const setHold = (id: string, hold: number): Command => (project) =>
+  mapNote(project, id, (n) => ({ ...n, hold: Math.min(MAX_HOLD, Math.max(MIN_HOLD, hold)) }));
 
 /** Choosing the same tag again removes it. */
 export const setTag = (id: string, tag: Note['tag']): Command => (project) => mapNote(project, id, (n) => ({ ...n, tag: n.tag === tag ? null : tag }));

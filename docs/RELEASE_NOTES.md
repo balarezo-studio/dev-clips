@@ -1,10 +1,13 @@
-The first version of Dev Clips: record your game, cut the clip, point at what matters, and paste it anywhere.
+Everything you add now lives inside the video.
+
+- **New, Graphics (G):** put an arrow, a circle, a drawing or a text over the video while it plays. Each one is a block under the video strip: drag it to move it, or an end to stretch it.
+- **Notes hold the picture for 2 s or more.** Choose 2, 3 or 5 s, or type any time up to 60 s. Clips saved with a 1 s pause open with 2 s.
 
 - **Installer:** `DevClips-Setup.exe`. Choose the folder; it adds a desktop icon.
 - **Portable:** `DevClips-Portable.exe`. One file, nothing to install.
 
 Windows 10 or 11, 64-bit. The files are not code-signed yet: Windows SmartScreen warns on the first run (*More info → Run anyway*).
 
-This is the first version. It was tested on a Windows machine without a graphics card, a microphone or speakers, so real hardware may bring surprises.
+Tested on a Windows machine without a graphics card, a microphone or speakers, so real hardware may bring surprises.
 
 Found a problem? Open an issue and attach the log (Settings, Open log).

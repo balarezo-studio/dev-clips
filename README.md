@@ -17,7 +17,8 @@ A free Windows app for game developers by **Balarezo Studio**: record your game,
 - **Save the last 30 or 60 seconds** with one key, for the bug that already happened.
 - **Cut** pieces out of the middle. The rest closes up by itself.
 - **Frame** each piece on its own: show the full picture in one and zoom in on a hand in the next.
-- **Note** a moment with an arrow, a circle, a drawing and a text. The video holds the picture so people can read it.
+- **Graphics** over the video while it plays: an arrow, a circle, a drawing or a text. Each one is a block under the video strip: drag it to move it, or an end to stretch it.
+- **Note:** the same drawings, but the video stops on that frame for the seconds you choose, 2 or more, so people can read it.
 - **Tags for QA:** Bug (high, medium, low), Animation, Art, Design, Audio. Save every note as a **PDF list** with its picture.
 - **Clip info:** project, build, who recorded it, computer, resolution and date, on an optional cover.
 - **Frame counter** to measure an attack or a jump.
@@ -28,9 +29,9 @@ Everything stays on your computer. There is no account, no upload and no trackin
 ## Keys
 | While you record | | In the editor | |
 |---|---|---|---|
-| Mark a moment, or save the last seconds | `F9` | Cut, Frame, Note | `C` `F` `N` |
+| Mark a moment, or save the last seconds | `F9` | Cut, Frame, Graphics, Note | `C` `F` `G` `N` |
 | Mute the microphone | `F8` | Cut at the white line | `C` again |
-| Stop | `F10` | Delete the piece or the note | `Del` |
+| Stop | `F10` | Delete the piece, graphic or note | `Del` |
 | | | Undo, redo | `Ctrl+Z` `Ctrl+Y` |
 | | | One frame, ten frames | `←` `→`, with `Shift` |
 | | | Play | `Space` |

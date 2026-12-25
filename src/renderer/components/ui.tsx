@@ -1,8 +1,9 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 
 const ICONS = {
   rec: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>', lib: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/>', set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   cut: '<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5L20 17M8 15.5L20 7"/>', frame: '<path d="M7 2v15h15M2 7h15v15"/>', note: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  graphic: '<rect x="3.5" y="10.5" width="10" height="10" rx="2"/><circle cx="15.5" cy="8.5" r="5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M5 19L19 5M10 5h9v9"/>', ellipse: '<circle cx="12" cy="12" r="8"/>', text: '<path d="M5 6V5h14v1M12 5v14M9 19h6"/>', play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="3.5"/>',
   previous: '<path d="M15 5l-8 7 8 7z" fill="currentColor"/>', next: '<path d="M9 5l8 7-8 7z" fill="currentColor"/>', undo: '<path d="M9 7L4 12l5 5M4 12h10a5 5 0 010 10"/>', ok: '<path d="M5 13l5 5L20 7"/>', trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
   back: '<path d="M14 6l-6 6 6 6"/>', forward: '<path d="M10 6l6 6-6 6"/>', light: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>', dark: '<path d="M19 14a7.5 7.5 0 01-9-9 7.5 7.5 0 109 9z"/>', auto: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor"/>',
@@ -49,6 +50,17 @@ export const Toggle = ({ icon, title, detail, on, onChange, disabled }: { icon?:
 export const Meter = ({ level }: { level: number }) => (
   <div className="meter" role="meter" aria-label="Microphone level" aria-valuenow={Math.round(level * 100)}>{Array.from({ length: 26 }, (_, i) => <i key={i} className={i < level * 26 ? (i > 23 ? 'hot' : 'on') : ''} />)}</div>
 );
+
+/** A number to type or step. What cannot be used is corrected on leaving. */
+export function Seconds({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const usable = (text: string) => text.trim() !== '' && Number(text) >= min && Number(text) <= max;
+  return (
+    <label className="seconds"><input type="number" aria-label={label} min={min} max={max} step={0.5} value={typed ?? String(Math.round(value * 100) / 100)}
+      onChange={(e) => { setTyped(e.target.value); if (usable(e.target.value)) onChange(Number(e.target.value)); }}
+      onBlur={() => { if (typed?.trim() && !usable(typed)) onChange(Math.min(max, Math.max(min, Number(typed)))); setTyped(null); }} />s</label>
+  );
+}
 
 export const Thumb = ({ url, className = '', style }: { url: string; className?: string; style?: CSSProperties }) => (
   <div className={`thumb ${className}`} style={{ ...(url ? { backgroundImage: `url("${url}")` } : {}), ...style }} />

@@ -2,19 +2,19 @@
 import * as edit from '@core/commands';
 import { buildGraph, COVER_SECONDS, type ExportSound } from '@core/exportPlan';
 import { commit, createHistory, endGesture, redo, undo, type History } from '@core/history';
-import { framingRect, type Note, type Piece, type Project, type Shape } from '@core/model';
+import { framingRect, type Graphic, type Note, type Piece, type Project, type Shape } from '@core/model';
 import { planEncoding, type LevelId } from '@core/quality';
-import { clipLength, clipTimeOf, clipTimeOfSource, holdLength, locate, notesInPiece, snapToFrame } from '@core/timeline';
+import { clipLength, clipTimeOf, clipTimeOfSource, graphicsAt, holdLength, locate, notesInPiece, snapToFrame, spanOf } from '@core/timeline';
 import type { OpenedClip } from '@shared/api';
 import { call, messageOf } from '../lib/bridge';
 import { coverPicture, notePicture } from '../lib/drawNote';
 import { Player } from '../lib/player';
 import { Store } from '../lib/store';
 
-export type Mode = 'cut' | 'frame' | 'note';
+export type Mode = 'cut' | 'frame' | 'graphic' | 'note';
 export type Tool = 'arrow' | 'ellipse' | 'pencil' | 'text';
 
-interface EditorState { history: History<Project>; mode: Mode; tool: Tool; pieceId: string | null; /** Clip time the frame counter starts from. */ countFrom: number | null }
+interface EditorState { history: History<Project>; mode: Mode; tool: Tool; pieceId: string | null; graphicId: string | null; /** Clip time the frame counter starts from. */ countFrom: number | null }
 
 const SAVE_DELAY = 600;
 
@@ -26,7 +26,7 @@ export class EditorSession extends Store<EditorState> {
   private saved: Project;
 
   constructor(clip: OpenedClip, private readonly onProblem: (message: string) => void) {
-    super({ history: createHistory(clip.project), mode: 'cut', tool: 'arrow', pieceId: null, countFrom: null });
+    super({ history: createHistory(clip.project), mode: 'cut', tool: 'arrow', pieceId: null, graphicId: null, countFrom: null });
     this.media = clip.media;
     this.saved = clip.project;
     this.player = new Player(() => this.project);
@@ -48,6 +48,7 @@ export class EditorSession extends Store<EditorState> {
     const piecesChanged = history.present.pieces !== this.project.pieces;
     this.set({ history });
     if (!history.present.pieces.some((p) => p.id === this.get().pieceId)) this.set({ pieceId: null });
+    if (!this.graphic()) this.set({ graphicId: null });
     if (piecesChanged && !history.gesture) this.player.refresh();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush().catch((error) => this.onProblem(messageOf(error))), SAVE_DELAY);
@@ -79,6 +80,19 @@ export class EditorSession extends Store<EditorState> {
     return notesInPiece(this.project, piece).find((n) => Math.abs(n.time - source) < 0.75 / this.project.source.fps) ?? null;
   }
 
+  /** Everything drawn on the picture right now, in drawing order. */
+  graphicsHere = (): Graphic[] => graphicsAt(this.project, this.here().source);
+
+  /** The selected graphic. */
+  graphic = (): Graphic | null => this.project.graphics.find((g) => g.id === this.get().graphicId) ?? null;
+
+  selectGraphic(id: string | null): void {
+    this.set({ graphicId: id });
+    const span = this.graphic() && spanOf(this.project, this.graphic()!);
+    const { time } = this.player.get();
+    if (span && (time < span.from - 1e-3 || time >= span.to - 1e-3)) { this.player.pause(); this.player.seek(span.from); }
+  }
+
   selectAt(time: number): void { this.set({ pieceId: this.project.pieces[locate(this.project, time).index]?.id ?? null }); }
 
   selectPiece(id: string): void {
@@ -108,9 +122,10 @@ export class EditorSession extends Store<EditorState> {
   }
 
   deleteSelected(): void {
-    const { mode, pieceId } = this.get();
+    const { mode, pieceId, graphicId } = this.get();
     const note = mode === 'note' ? this.noteHere() : null;
     if (note) this.apply(edit.deleteNote(note.id));
+    else if (mode === 'graphic' && graphicId) this.apply(edit.deleteGraphic(graphicId));
     else if (mode === 'cut' && pieceId) this.apply(edit.deletePiece(pieceId));
   }
 
@@ -124,7 +139,21 @@ export class EditorSession extends Store<EditorState> {
     this.apply(note ? command : edit.sequence(edit.addNote(id, source), command), gesture && `${gesture}:${id}`);
   }
 
-  addShape = (shape: Shape) => this.editNote((id) => edit.addShape(id, shape));
+  /** Changes the selected graphic. Without one, or when a new one is wanted, it starts at the playhead. */
+  editGraphic(change: (id: string, size: number) => edit.Command, gesture: string | null = null, fresh = false): void {
+    this.player.pause();
+    const current = fresh ? null : this.graphic();
+    const id = current?.id ?? edit.nextId('g', this.project.graphics);
+    const command = change(id, framingRect(this.here().piece.framing).w);
+    this.apply(current ? command : edit.sequence(edit.addGraphic(id, this.player.get().time), command), gesture && `${gesture}:${id}`);
+    this.set({ graphicId: id });
+  }
+
+  /** Every drawing is a graphic of its own, so each one can have its own time. A note collects them. */
+  addShape(shape: Shape): void {
+    if (this.get().mode === 'graphic') this.editGraphic((id) => edit.addShape(id, shape), null, true);
+    else this.editNote((id) => edit.addShape(id, shape));
+  }
 
   seconds = (withNotes: boolean, withCover = false) => clipLength(this.project) + (withNotes ? holdLength(this.project) : 0) + (withCover ? COVER_SECONDS : 0);
 
@@ -142,20 +171,20 @@ export class EditorSession extends Store<EditorState> {
         const ready = wait('seeked');
         video.currentTime = note.time + 0.001;
         await ready;
-        images.push(await notePicture(note, view, width, height, video, 'image/jpeg'));
+        images.push(await notePicture([...graphicsAt(this.project, note.time), note], view, width, height, video, 'image/jpeg'));
       }
     }
     video.removeAttribute('src'); video.load();
     return images;
   }
 
-  /** The cover and one picture per held note, at the size of the exported video. */
+  /** The cover and one picture per moment with graphics or a note, at the size of the exported video. */
   async overlays(level: LevelId, sound: ExportSound, withNotes: boolean, withCover: boolean, appName: string): Promise<ArrayBuffer[]> {
     const { project } = this;
     const encoding = planEncoding(level, project.source, this.seconds(withNotes, withCover));
     if (!encoding) return [];
     const { width, height, fps } = encoding;
     const { overlays } = buildGraph({ project, width, height, fps, sound, withNotes, withCover });
-    return Promise.all(overlays.map((o) => o.kind === 'cover' ? coverPicture(project, appName, width, height) : notePicture(project.notes.find((n) => n.id === o.noteId)!, framingRect(o.framing), width, height)));
+    return Promise.all(overlays.map((o) => o.kind === 'cover' ? coverPicture(project, appName, width, height) : notePicture([...project.graphics.filter((g) => o.graphicIds.includes(g.id)), ...project.notes.filter((n) => n.id === o.noteId)], framingRect(o.framing), width, height)));
   }
 }

@@ -4,7 +4,7 @@
  * Linux only. The video must be material the studio has already published.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -83,23 +83,39 @@ try {
   await drag('frame-box', [0.5, 0.5], [0.84, 0.68]);
   await shot('4-frame');
 
+  await page.keyboard.press('g');
+  await page.getByTestId('ruler').click({ position: { x: 150, y: 15 } });
+  await drag('draw', [0.24, 0.24], [0.4, 0.42]);
+  await page.getByLabel('Graphic text').fill('New jog cycle');
+  const end = await page.getByTestId('edge-to').boundingBox();
+  await page.mouse.move(end.x + 5, end.y + 10); await page.mouse.down(); await page.mouse.move(end.x + 125, end.y + 10, { steps: 6 }); await page.mouse.up();
+  await page.getByTestId('ruler').click({ position: { x: 290, y: 15 } });
+  await page.getByRole('radio', { name: 'Circle' }).click();
+  await drag('draw', [0.42, 0.62], [0.56, 0.9]);
+  await page.getByLabel('Graphic text').fill('Foot contact');
+  await shot('5-graphics');
+
+  await page.mouse.click(...await at('strip', 0.75, 0.6));
+  await page.getByRole('radio', { name: 'Arrow' }).click();
   await page.keyboard.press('n');
   await drag('draw', [0.8, 0.25], [0.62, 0.44]);
   await page.getByRole('radio', { name: 'Circle' }).click();
   await drag('draw', [0.47, 0.41], [0.6, 0.64]);
   await page.getByLabel('Note text').fill('Check the left hand');
   await button('Animation').click();
-  await shot('5-note');
+  await shot('6-note');
 
   await button('Clip info').click();
   await page.getByLabel('Project').fill('MyGame'); await page.getByLabel('Build').fill('0.4.2');
   await button('Done').click();
   await button('Export').click();
   await page.waitForTimeout(800);
-  await shot('6-export');
+  await shot('7-export');
   await button('Export and copy').click();
   await page.locator('.done').waitFor({ timeout: 170_000 });
-  await shot('7-copied');
+  await shot('8-copied');
+  const exported = join(work, 'Dev Clips');
+  copyFileSync(join(exported, readdirSync(exported).find((f) => f.endsWith('.mp4'))), join(folder, 'example.mp4'));
 } catch (error) {
   await page.screenshot({ path: '/tmp/capture-failure.png' });
   throw error;

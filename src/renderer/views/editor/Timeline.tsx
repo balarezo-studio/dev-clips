@@ -1,14 +1,15 @@
 import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { preciseClock } from '@core/format';
-import { clipLength, clipTimeOf, pieceLength } from '@core/timeline';
-import type { Project } from '@core/model';
+import { clipLength, clipTimeOf, lanes, pieceLength, visibleGraphics, type Span } from '@core/timeline';
+import { setGraphicSpan } from '@core/commands';
+import { MIN_GRAPHIC, type Graphic, type Project } from '@core/model';
 import { Button, Icon, Key, Pin } from '../../components/ui';
 import { drag, useSize } from '../../lib/hooks';
 import { useStore } from '../../lib/store';
 import type { EditorSession } from '../../state/editor';
 import { cropStyle, stripAt } from './crop';
 
-const GAP = 6, MIN_WIDTH = 30, THUMB = 140;
+const GAP = 6, MIN_WIDTH = 30, THUMB = 140, ROW = 28, SNAP = 7;
 
 interface Slot { left: number; width: number; start: number; seconds: number }
 
@@ -51,10 +52,11 @@ export function Timeline({ session }: { session: EditorSession }) {
     if (event.button !== 0) return;
     if (mode === 'cut') { setHover(null); session.cut(timeAt(slots, x(event))); } else scrub(event);
   };
+  const graphics = visibleGraphics(project), rows = lanes(graphics);
   const selected = slots[project.pieces.findIndex((p) => p.id === pieceId)];
 
   return (
-    <div className={`timeline ${mode}`}>
+    <div className={`timeline ${mode} ${graphics.length || mode === 'graphic' ? 'with-graphics' : ''}`}>
       <div className="timeline-inner" ref={box}>
         <div className="ruler" data-testid="ruler" title="Drag to move through the video" onPointerDown={scrub} />
         <div className="strip" data-testid="strip" onPointerDown={press} onPointerMove={(e) => mode === 'cut' && setHover(x(e))} onPointerLeave={() => setHover(null)}>
@@ -70,9 +72,15 @@ export function Timeline({ session }: { session: EditorSession }) {
               </div>);
           })}
           {project.marks.map((mark, i) => <Marker key={`m${i}`} session={session} slots={slots} source={mark} number={i + 1} hollow />)}
-          {project.notes.map((note, i) => <Marker key={note.id} session={session} slots={slots} source={note.time} number={i + 1} />)}
+          {project.notes.map((note, i) => <Marker key={note.id} session={session} slots={slots} source={note.time} number={i + 1} hold={note.hold} />)}
           {hover !== null && <div className="cut-line" style={{ left: hover }}><Icon name="cut" size={16} /></div>}
         </div>
+        {(graphics.length > 0 || mode === 'graphic') && (
+          <div className="graphics" data-testid="graphics" onPointerDown={(e) => { session.selectGraphic(null); scrub(e); }}>
+            {!graphics.length && <small className="graphics-hint">Draw on the picture. Each graphic is a block here: drag it to move it, or an end to stretch it.</small>}
+            {graphics.map((g, i) => <Block key={g.graphic.id} session={session} slots={slots} span={g} graphic={g.graphic} row={rows[i]!} timeOf={(e) => timeAt(slots, x(e))} />)}
+            <i className="graphics-end" style={{ top: Math.max(0, ...rows.map((r) => r + 1)) * ROW }} />
+          </div>)}
         <div className="playhead" style={{ left: xOf(slots, time) }}><span className="playhead-grip" /></div>
         {mode === 'cut' && selected && project.pieces.length > 1 && (
           <div className="bubble" style={{ left: Math.min(Math.max(94, selected.left + selected.width / 2), Math.max(94, width - 94)) }}><Button icon="trash" onClick={() => session.deleteSelected()}>Delete piece</Button><Key>Del</Key></div>)}
@@ -81,12 +89,47 @@ export function Timeline({ session }: { session: EditorSession }) {
   );
 }
 
-function Marker({ session, slots, source, number, hollow }: { session: EditorSession; slots: Slot[]; source: number; number: number; hollow?: boolean }) {
+function Marker({ session, slots, source, number, hollow, hold }: { session: EditorSession; slots: Slot[]; source: number; number: number; hollow?: boolean; hold?: number }) {
   const index = session.project.pieces.findIndex((p) => source >= p.start && source < p.end);
   if (index < 0) return null;
   const time = clipTimeOf(session.project, { index, source });
   return (
-    <button type="button" className="marker" style={{ left: xOf(slots, time) }} aria-label={`${hollow ? 'Mark' : 'Note'} ${number} at ${preciseClock(time)}`} title={hollow ? 'Marked while recording' : 'Note'}
-      onPointerDown={(e) => e.stopPropagation()} onClick={() => { if (!hollow) session.setMode('note'); session.goToSource(source); }}><Pin number={number} hollow={hollow} /></button>
+    <button type="button" className="marker" style={{ left: xOf(slots, time) }} aria-label={`${hollow ? 'Mark' : 'Note'} ${number} at ${preciseClock(time)}`} title={hollow ? 'Marked while recording' : `Note: holds the picture ${hold} s`}
+      onPointerDown={(e) => e.stopPropagation()} onClick={() => { if (!hollow) session.setMode('note'); session.goToSource(source); }}><Pin number={number} hollow={hollow} />{hold !== undefined && <span className="hold">{hold} s</span>}</button>
+  );
+}
+
+/** A graphic over the video: drag it to move it, or an end to stretch it. Ends stick to the playhead. */
+function Block({ session, slots, span, graphic, row, timeOf }: { session: EditorSession; slots: Slot[]; span: Span; graphic: Graphic; row: number; timeOf: (event: { clientX: number }) => number }) {
+  const { graphicId } = useStore(session);
+  const { from, to } = span;
+  const left = xOf(slots, from), right = xOf(slots, to - 1e-3);
+  const kind = graphic.shapes[0]?.kind ?? 'text';
+  const text = graphic.label.text.trim() || { arrow: 'Arrow', ellipse: 'Circle', pencil: 'Drawing', text: 'Text' }[kind];
+
+  const grab = (part: 'all' | 'from' | 'to') => (event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    session.player.pause();
+    session.set({ mode: 'graphic' });
+    session.selectGraphic(graphic.id);
+    const grabbed = timeOf(event), startX = event.clientX, length = clipLength(session.project);
+    const playhead = session.player.get().time;
+    const stick = (time: number) => Math.abs(xOf(slots, time) - xOf(slots, playhead)) < SNAP ? playhead : time;
+    let moved = false;
+    drag((e) => {
+      moved ||= Math.abs(e.clientX - startX) > 2;
+      if (!moved) return;
+      const by = timeOf(e) - grabbed;
+      const shift = Math.min(length - to, Math.max(-from, by));
+      const next = part === 'all' ? { from: from + shift, to: to + shift } : part === 'from' ? { from: Math.min(to - MIN_GRAPHIC, stick(from + by)), to } : { from, to: Math.max(from + MIN_GRAPHIC, stick(to + by)) };
+      session.apply(setGraphicSpan(graphic.id, next), `span:${graphic.id}`);
+    }, session.endGesture);
+  };
+
+  return (
+    <div className={`block ${graphic.id === graphicId ? 'selected' : ''}`} data-testid="block" style={{ left, width: Math.max(18, right - left), top: row * ROW }} title={`${text}: ${preciseClock(from)} to ${preciseClock(to)}`} onPointerDown={grab('all')}>
+      <i className="edge" data-testid="edge-from" onPointerDown={grab('from')} /><Icon name={kind} size={14} /><span>{text}</span><i className="edge" data-testid="edge-to" onPointerDown={grab('to')} />
+    </div>
   );
 }

@@ -7,7 +7,7 @@ import { lastSegments } from '../../src/main/services/replay';
 import { clampFraming, createProject, framingRect, tagLabel, upgrade, type Project, type Source } from '@core/model';
 import { lowerBitrate, planEncoding, planLevels } from '@core/quality';
 import { reportHtml } from '@core/report';
-import { clipLength, clipTimeOfSource, holdLength, locate, stepFrames, visibleNotes } from '@core/timeline';
+import { clipLength, clipTimeOfSource, holdLength, locate, stepFrames, visibleNotes, lanes, spanOf } from '@core/timeline';
 
 const source: Source = { video: 'v.mp4', mic: 'm.webm', duration: 32, width: 2560, height: 1440, fps: 60, hasSound: true };
 const make = (over: Partial<Source> = {}): Project => createProject({ id: 'x', name: 'Test clip', createdAt: '2026-12-25T00:00:00Z', source: { ...source, ...over } });
@@ -59,13 +59,45 @@ describe('framing', () => {
 });
 
 describe('notes', () => {
-  const noted = run(make(), cmd.addNote('n1', 20), cmd.setNoteText('n1', 'Hand is too stiff', 1), cmd.cutAt(12), cmd.cutAt(18));
+  const noted = run(make(), cmd.addNote('n1', 20), cmd.setText('n1', 'Hand is too stiff', 1), cmd.cutAt(12), cmd.cutAt(18));
+  it('hold the picture for 2 s or more', () => {
+    expect(noted.notes[0]!.hold).toBe(2);
+    expect(cmd.setHold('n1', 0)(noted).notes[0]!.hold).toBe(2); expect(cmd.setHold('n1', 7.5)(noted).notes[0]!.hold).toBe(7.5);
+  });
   it('leave the clip with their piece and come back with undo', () => {
     let h = commit(createHistory(noted), cmd.deletePiece(noted.pieces[2]!.id)(noted));
     expect(visibleNotes(h.present)).toHaveLength(0);
     expect(holdLength(h.present)).toBe(0);
     h = undo(h);
     expect(holdLength(h.present)).toBe(2);
+  });
+});
+
+describe('graphics', () => {
+  const p = run(make(), cmd.cutAt(12), cmd.cutAt(18), cmd.addGraphic('g1', 10), cmd.addShape('g1', { kind: 'arrow', from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, size: 1 }));
+  const joined = cmd.deletePiece(p.pieces[1]!.id)(p);
+  const where = (x: Project) => [x.graphics[0]!.start, x.graphics[0]!.end];
+  it('start at the playhead and stay a few seconds', () => { expect(where(p)).toEqual([10, 13]); expect(p.graphics[0]!.shapes).toHaveLength(1); });
+  it('stretch over a deleted piece', () => {
+    expect(spanOf(joined, joined.graphics[0]!)).toEqual({ from: 10, to: 12 });
+    const wide = cmd.setGraphicSpan('g1', { from: 10, to: 15 })(joined);
+    expect(where(wide)).toEqual([10, 21]); expect(spanOf(wide, wide.graphics[0]!)).toEqual({ from: 10, to: 15 });
+    expect(where(cmd.setGraphicSpan('g1', { from: 10, to: 12 })(joined))).toEqual([10, 12]);
+  });
+  it('leave the clip with their piece', () => { const x = cmd.setGraphicSpan('g1', { from: 13, to: 15 })(p); expect(spanOf(x, x.graphics[0]!)).not.toBeNull(); expect(spanOf(cmd.deletePiece(p.pieces[1]!.id)(x), x.graphics[0]!)).toBeNull(); });
+  it('never get shorter than a flash or leave the clip', () => {
+    expect(where(cmd.setGraphicSpan('g1', { from: 5, to: 5 })(p))).toEqual([5, 5.5]);
+    expect(where(cmd.setGraphicSpan('g1', { from: 40, to: 50 })(p))).toEqual([31.5, 32]);
+    expect(where(cmd.addGraphic('g2', 32)({ ...p, graphics: [] }))).toEqual([31.5, 32]);
+  });
+  it('that share a moment take different rows', () => expect(lanes([{ from: 4, to: 6 }, { from: 0, to: 5 }, { from: 6, to: 8 }])).toEqual([1, 0, 0]));
+  it('are drawn while the video plays, and stay under a note', () => {
+    const x = run(make(), cmd.addGraphic('g1', 10), cmd.addNote('n1', 11));
+    const s = segments(x, 60, true);
+    expect(s.map((y) => [y.kind, segmentFrames(y) / 60, y.kind === 'cover' ? 0 : y.graphicIds.length])).toEqual([['play', 10, 0], ['play', 1, 1], ['hold', 2, 1], ['play', 2, 1], ['play', 19, 0]]);
+    const g = buildGraph({ project: x, width: 1920, height: 1080, fps: 60, withNotes: true, sound: { computer: true, voice: false } });
+    expect(g.seconds).toBe(34); expect(g.overlays).toHaveLength(3);
+    expect(segments(x, 60, false)).toHaveLength(1);
   });
 });
 
@@ -121,7 +153,7 @@ describe('export graph', () => {
   });
   it('puts the cover first, with its own picture', () => {
     const g = buildGraph({ project: cut, width: 1920, height: 1080, fps: 60, withNotes: true, withCover: true, sound: { computer: true, voice: true } });
-    expect(g.overlays.map((o) => o.kind)).toEqual(['cover', 'note']);
+    expect(g.overlays.map((o) => o.kind)).toEqual(['cover', 'drawing']);
     expect(g.filter).toContain('[2:v]fps'); expect(g.filter).toContain('[3:v]overlay'); expect(g.filter).toContain('split=4[s1][s2][s3][s4]');
     expect(g.seconds).toBe(30);
   });
@@ -134,16 +166,16 @@ describe('export graph', () => {
 });
 
 describe('tags, clip info and note list', () => {
-  const p = run(make(), cmd.addNote('n1', 3), cmd.setNoteText('n1', '<script>x</script>', 1), cmd.setTag('n1', 'bug'), cmd.setInfo({ project: 'My "Game"', build: '0.4.2' }));
+  const p = run(make(), cmd.addNote('n1', 3), cmd.setText('n1', '<script>x</script>', 1), cmd.setTag('n1', 'bug'), cmd.setInfo({ project: 'My "Game"', build: '0.4.2' }));
   it('toggles a tag', () => { expect(p.notes[0]!.tag).toBe('bug'); expect(tagLabel(cmd.setSeverity('n1', 'high')(p).notes[0]!)).toBe('Bug (high)'); expect(cmd.setTag('n1', 'bug')(p).notes[0]!.tag).toBeNull(); });
   it('escapes every text', () => {
     const html = reportHtml(p, [{ note: p.notes[0]!, seconds: 3, image: 'data:,' }], 'x');
     expect(html).not.toContain('<script>'); expect(html).toContain('My &#34;Game&#34;'); expect(html).toContain('1. Bug (medium)'); expect(html).not.toContain('Recorded by');
   });
   it('opens clips saved before these fields existed', () => {
-    const { info: _, ...old } = p;
-    const opened = upgrade({ ...old, notes: old.notes.map(({ tag: __, ...n }) => n) } as unknown as Project);
-    expect(opened.info.build).toBe(''); expect(opened.notes[0]!.tag).toBeNull();
+    const { info: _, graphics: _g, ...old } = p;
+    const opened = upgrade({ ...old, notes: old.notes.map(({ tag: __, ...n }) => ({ ...n, hold: 1 })) } as unknown as Project);
+    expect(opened.info.build).toBe(''); expect(opened.notes[0]!.tag).toBeNull(); expect(opened.graphics).toEqual([]); expect(opened.notes[0]!.hold).toBe(2);
   });
 });
 

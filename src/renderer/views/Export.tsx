@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { clock, megabytes, plural } from '@core/format';
 import { framingRect } from '@core/model';
 import { planLevels, type LevelId } from '@core/quality';
-import { visibleNotes } from '@core/timeline';
+import { visibleGraphics, visibleNotes } from '@core/timeline';
 import { Button, Thumb, Toggle } from '../components/ui';
 import { call } from '../lib/bridge';
 import { useStore } from '../lib/store';
@@ -14,11 +14,13 @@ export function Export({ app, session }: { app: App; session: EditorSession }) {
   const { settings, progress } = useStore(app);
   const { project } = session;
   const notesCount = visibleNotes(project).length;
+  const graphicsCount = visibleGraphics(project).length;
+  const drawn = [...(graphicsCount ? [plural(graphicsCount, 'graphic')] : []), ...(notesCount ? [plural(notesCount, 'note')] : [])].join(', ');
   const { source } = project;
   const [wanted, setWanted] = useState<LevelId>(settings.level);
   const [computer, setComputer] = useState(source.hasSound);
   const [voice, setVoice] = useState(source.mic !== null);
-  const [notes, setNotes] = useState(notesCount > 0);
+  const [notes, setNotes] = useState(drawn !== '');
   const [cover, setCover] = useState(false);
   const seconds = session.seconds(notes, cover);
   const levels = planLevels(source, seconds);
@@ -42,7 +44,7 @@ export function Export({ app, session }: { app: App; session: EditorSession }) {
         <Thumb url={stripAt(session, moment)} style={{ aspectRatio: `${source.width * ratio.w} / ${source.height * ratio.h}`, ...cropStyle(piece.framing) }} />
         <Toggle icon="sound" title="Computer sound" detail={source.hasSound ? 'Game and system' : 'Not recorded in this clip'} on={computer} disabled={!source.hasSound || busy} onChange={setComputer} />
         <Toggle icon="mic" title="My voice" detail={source.mic ? 'Recorded with the microphone' : 'Not recorded in this clip'} on={voice} disabled={!source.mic || busy} onChange={setVoice} />
-        <Toggle icon="note" title="Notes" detail={notesCount ? `${plural(notesCount, 'note')} inside the video` : 'No notes in this clip'} on={notes} disabled={!notesCount || busy} onChange={setNotes} />
+        <Toggle icon="note" title="Graphics and notes" detail={drawn ? `${drawn} inside the video` : 'None in this clip'} on={notes} disabled={!drawn || busy} onChange={setNotes} />
         <Toggle icon="cover" title="Cover" detail="2 s at the start with the clip info" on={cover} disabled={busy} onChange={setCover} />
       </div>
       <div className="row export-actions">

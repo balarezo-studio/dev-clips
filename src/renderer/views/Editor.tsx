@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
 import { clock, plural, preciseClock } from '@core/format';
-import { clipLength, frameOf, holdLength, visibleNotes } from '@core/timeline';
+import { clipLength, frameOf, holdLength, visibleGraphics, visibleNotes } from '@core/timeline';
 import { InfoDialog } from '../components/InfoDialog';
 import { StatusBar } from '../components/Shell';
 import { Button, Key, Segmented } from '../components/ui';
 import { useStore } from '../lib/store';
 import type { App } from '../state/app';
 import type { EditorSession, Mode } from '../state/editor';
-import { CutPanel, FramePanel, NotePanel } from './editor/Panels';
+import { CutPanel, FramePanel, GraphicPanel, NotePanel } from './editor/Panels';
 import { Stage } from './editor/Stage';
 import { Timeline } from './editor/Timeline';
 
-const MODES: { value: Mode; icon: 'cut' | 'frame' | 'note'; text: string; shortcut: string }[] = [
-  { value: 'cut', icon: 'cut', text: 'Cut', shortcut: 'C' }, { value: 'frame', icon: 'frame', text: 'Frame', shortcut: 'F' }, { value: 'note', icon: 'note', text: 'Note', shortcut: 'N' },
+const MODES: { value: Mode; icon: Mode; text: string; shortcut: string }[] = [
+  { value: 'cut', icon: 'cut', text: 'Cut', shortcut: 'C' }, { value: 'frame', icon: 'frame', text: 'Frame', shortcut: 'F' },
+  { value: 'graphic', icon: 'graphic', text: 'Graphics', shortcut: 'G' }, { value: 'note', icon: 'note', text: 'Note', shortcut: 'N' },
 ];
 
 export function Editor({ app, session }: { app: App; session: EditorSession }) {
@@ -30,6 +31,8 @@ export function Editor({ app, session }: { app: App; session: EditorSession }) {
   const facts = [plural(project.pieces.length, 'piece')];
   if (mode === 'cut' && selected) facts.push(`piece ${selected} selected`);
   else if (deleted > 0.5) facts.push(`${clock(deleted)} deleted`);
+  const graphics = visibleGraphics(project).length;
+  if (graphics) facts.push(plural(graphics, 'graphic'));
   if (notes) facts.push(plural(notes, 'note'));
 
   return (
@@ -42,7 +45,7 @@ export function Editor({ app, session }: { app: App; session: EditorSession }) {
       {showInfo && <InfoDialog app={app} session={session} onClose={() => setShowInfo(false)} />}
       <div className="workspace">
         <Stage session={session} />
-        <aside className="panel side-panel">{mode === 'cut' ? <CutPanel session={session} /> : mode === 'frame' ? <FramePanel session={session} /> : <NotePanel session={session} app={app} />}</aside>
+        <aside className="panel side-panel">{mode === 'cut' ? <CutPanel session={session} /> : mode === 'frame' ? <FramePanel session={session} /> : mode === 'graphic' ? <GraphicPanel session={session} /> : <NotePanel session={session} app={app} />}</aside>
       </div>
       <div className="row playback">
         <Button icon="previous" aria-label="Previous frame" onClick={() => session.player.step(-1)} />
@@ -70,6 +73,7 @@ function useShortcuts(session: EditorSession): void {
       else if (event.ctrlKey || event.altKey) return;
       else if (key === 'c') { if (session.get().mode === 'cut') session.cut(session.player.get().time); else session.setMode('cut'); }
       else if (key === 'f') session.setMode('frame');
+      else if (key === 'g') session.setMode('graphic');
       else if (key === 'n') session.setMode('note');
       else if (key === 'delete' || key === 'backspace') session.deleteSelected();
       else if (key === 'arrowleft' && !isRange(event)) session.player.step(event.shiftKey ? -10 : -1);

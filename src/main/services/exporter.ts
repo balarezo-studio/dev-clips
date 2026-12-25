@@ -47,7 +47,7 @@ export class Exporter {
     if (!encoding) throw new UserError('This clip is too long for that size. Choose a larger one or cut the clip.');
     const { width, height, fps } = encoding;
     const graph = buildGraph({ project, width, height, fps, sound: request.sound, withNotes: request.notes, withCover: request.cover });
-    if (graph.overlays.length !== request.overlays.length) throw new Error('Note pictures do not match the project');
+    if (graph.overlays.length !== request.overlays.length) throw new Error('The pictures do not match the project');
 
     writeFileSync(join(work, 'graph.txt'), graph.filter);
     request.overlays.forEach((png, i) => writeFileSync(join(work, `note-${i}.png`), Buffer.from(png)));

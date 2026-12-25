@@ -13,10 +13,11 @@ Electron, TypeScript and React. FFmpeg runs as a separate program.
 | Interface | `src/renderer` | Views, playback, capture | Files, FFmpeg |
 
 ## Decisions
-- **Edits never change the video.** A project is a small JSON file: which pieces stay, how each one is framed, and the notes. Undo is a list of previous projects.
+- **Edits never change the video.** A project is a small JSON file: which pieces stay, how each one is framed, the graphics and the notes. Undo is a list of previous projects.
 - **Every edit is a command** in `core/commands.ts`: a pure function from project to project. A new feature is a new command with its test, then a button.
-- **Notes live in source-picture coordinates**, so they follow the picture when the framing changes. One function draws them on screen, in the video and in the PDF (`renderer/lib/drawNote.ts`).
-- **The export plan is text.** `core/exportPlan.ts` turns a project into an FFmpeg graph in whole frames, so sound and cuts cannot drift. It is tested without running FFmpeg.
+- **A graphic plays over the video, a note stops it.** Both hold the same markup (shapes and a text). A graphic is a stretch of the source video and may continue over a cut; a note is one frame and a pause of 2 s or more.
+- **Graphics and notes live in source-picture coordinates**, so they follow the picture when the framing changes. One function draws them on screen, in the video and in the PDF (`renderer/lib/drawNote.ts`).
+- **The export plan is text.** `core/exportPlan.ts` turns a project into an FFmpeg graph in whole frames, so sound and cuts cannot drift. A new segment starts wherever a graphic comes or goes, so each one needs a single picture. It is tested without running FFmpeg.
 - **Size limits are measured, not guessed.** After an export with a limit, the file is weighed. If it is over, it is exported again with less bitrate.
 - **Recording survives a crash.** The video is written to disk every second. An unfinished recording is recovered on the next start.
 - **Last 30 or 60 seconds:** FFmpeg splits the live stream in short files without encoding again, and old ones are deleted.
