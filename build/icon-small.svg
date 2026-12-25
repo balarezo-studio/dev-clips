@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- 16, 20 and 24 px: flat plate and a larger glyph, so it stays legible. -->
+  <rect width="32" height="32" rx="7.2" fill="#B02626"/>
+  <path d="M6 12V8.500A2.500 2.500 0 0 1 8.500 6H12M20 6H23.500A2.500 2.500 0 0 1 26 8.500V12M26 20V23.500A2.500 2.500 0 0 1 23.500 26H20M12 26H8.500A2.500 2.500 0 0 1 6 23.500V20" fill="none" stroke="#FFF" stroke-width="2.600" stroke-linecap="round"/><circle cx="16" cy="16" r="5" fill="#FFF"/>
+</svg>

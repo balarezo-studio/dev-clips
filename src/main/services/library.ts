@@ -1,0 +1,155 @@
+/** Clips on disk: one folder per clip with project.json, the video, the voice and the small pictures. */
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
+import { createProject, upgrade, type ClipInfo, type Project, type Source } from '@core/model';
+import { rename } from '@core/commands';
+import { clipLength } from '@core/timeline';
+import type { ClipSummary, OpenedClip, RecordingInfo } from '@shared/api';
+import { UserError } from '../errors';
+import type { EncoderList } from './encoders';
+import type { Ffmpeg, MediaInfo } from './ffmpeg';
+import { log } from './log';
+import { writeJson } from './settings';
+
+const ID = /^[a-z0-9-]{8,40}$/;
+const MEDIA = /^(video\.(mp4|webm)|mic\.webm|strip-\d{3}\.jpg)$/;
+const PLAYABLE = { video: ['h264', 'vp8', 'vp9', 'av1'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], pixels: ['yuv420p', 'yuvj420p'] };
+
+interface PendingRecording { name: string; createdAt: string; marks: number[]; info: RecordingInfo }
+
+export class Library {
+  private readonly root: string;
+
+  constructor(readonly folder: string, private readonly ffmpeg: Ffmpeg, private readonly encoders: EncoderList, private readonly info: () => Promise<Partial<ClipInfo>>) {
+    this.root = join(folder, 'Library');
+    mkdirSync(this.root, { recursive: true });
+  }
+
+  /** Every path starts here, so an id from a window can never point outside the library. */
+  dir(id: string): string {
+    if (!ID.test(id)) throw new Error(`Bad clip id: ${id}`);
+    return join(this.root, id);
+  }
+
+  mediaPath(id: string, name: string): string | null {
+    return ID.test(id) && MEDIA.test(name) ? join(this.root, id, name) : null;
+  }
+
+  newFolder(): string {
+    const id = `${new Date().toISOString().slice(0, 19).toLowerCase().replace(/[t:]/g, '-')}-${Math.random().toString(36).slice(2, 6).padEnd(4, '0')}`;
+    mkdirSync(this.dir(id), { recursive: true });
+    return id;
+  }
+
+  read(id: string): Project {
+    try {
+      const project = JSON.parse(readFileSync(join(this.dir(id), 'project.json'), 'utf8')) as Project;
+      if (project.version !== 1) throw new UserError('This clip was made with a newer version of the app.');
+      return upgrade(project);
+    } catch (error) {
+      if (error instanceof UserError) throw error;
+      log('error', `Cannot read clip ${id}`, error);
+      throw new UserError('This clip could not be opened. Its files may have been moved or deleted.');
+    }
+  }
+
+  save(project: Project): void {
+    const current = this.read(project.id);
+    // The source never changes after recording, so a window cannot redirect it.
+    writeJson(join(this.dir(project.id), 'project.json'), { ...project, source: current.source });
+  }
+
+  rename(id: string, name: string): void { this.save(rename(name)(this.read(id))); }
+
+  list(): ClipSummary[] {
+    return readdirSync(this.root)
+      .filter((id) => ID.test(id) && existsSync(join(this.root, id, 'project.json')))
+      .flatMap((id) => {
+        try {
+          const p = this.read(id);
+          return [{ id, name: p.name, createdAt: p.createdAt, seconds: clipLength(p), thumbnail: `clip://${id}/strip-002.jpg` }];
+        } catch { return []; }
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  open(id: string): OpenedClip {
+    const project = this.read(id);
+    const url = (name: string) => `clip://${id}/${name}`;
+    const strip = readdirSync(this.dir(id)).filter((f) => f.startsWith('strip-')).sort().map(url);
+    return { project, media: { video: url(project.source.video), mic: project.source.mic && url(project.source.mic), strip } };
+  }
+
+  /** Raw recording files -> a clip that opens fast and can be searched frame by frame. */
+  async finishRecording(id: string, pending: PendingRecording): Promise<void> {
+    const dir = this.dir(id);
+    writeJson(join(dir, 'recording.json'), pending);
+    const raw = join(dir, 'raw-video');
+    const media = await this.ffmpeg.probe(raw);
+    if (!media.width) throw new UserError('Nothing was recorded. The window may have been closed or minimized.');
+    const video = media.videoCodec === 'h264' ? 'video.mp4' : 'video.webm';
+    await this.ffmpeg.run(['-i', raw, '-map', '0:v:0', '-map', '0:a:0?', '-c', 'copy', ...(video.endsWith('mp4') ? ['-movflags', '+faststart'] : []), join(dir, video)]);
+    const rawMic = join(dir, 'raw-mic');
+    let mic: string | null = null;
+    if (existsSync(rawMic)) {
+      const ms = Math.round(pending.info.micOffset * 1000);
+      const align = ms >= 0 ? `adelay=${ms}:all=1` : `atrim=start=${-ms / 1000},asetpts=PTS-STARTPTS`;
+      mic = await this.ffmpeg.run(['-i', rawMic, '-af', align, '-c:a', 'libopus', '-b:a', '96k', join(dir, 'mic.webm')])
+        .then(() => 'mic.webm', (error) => { log('error', 'The voice track could not be saved', error); return null; });
+    }
+    const ready = await this.ffmpeg.probe(join(dir, video));
+    await this.create(id, pending.name, pending.createdAt, pending.marks, {
+      video, mic, duration: ready.seconds, width: ready.width, height: ready.height, fps: pending.info.fps, hasSound: ready.audioCodec !== null,
+    });
+    for (const file of ['raw-video', 'raw-mic', 'recording.json']) rmSync(join(dir, file), { force: true });
+  }
+
+  /** Recordings that were cut short by a crash or a power loss. */
+  async recover(): Promise<number> {
+    let count = 0;
+    // A replay that never became a clip is only temporary data.
+    for (const id of readdirSync(this.root)) if (ID.test(id) && existsSync(join(this.root, id, 'replay')) && !existsSync(join(this.root, id, 'raw-video'))) rmSync(this.dir(id), { recursive: true, force: true });
+    for (const id of readdirSync(this.root).filter((d) => ID.test(d) && existsSync(join(this.root, d, 'raw-video')) && !existsSync(join(this.root, d, 'project.json')))) {
+      const info: RecordingInfo = { width: 0, height: 0, fps: 60, micOffset: 0, hasSound: true };
+      let pending: PendingRecording = { name: 'Recovered clip', createdAt: new Date().toISOString(), marks: [], info };
+      try { pending = JSON.parse(readFileSync(join(this.dir(id), 'recording.json'), 'utf8')); } catch { /* it stopped before Stop was pressed */ }
+      await this.finishRecording(id, pending).then(() => { count += 1; }, (error) => log('warn', `Could not recover ${id}`, error));
+    }
+    return count;
+  }
+
+  async import(file: string, onProgress: (ratio: number, secondsLeft: number | null) => void): Promise<string> {
+    const media = await this.ffmpeg.probe(file);
+    if (!media.width || !media.seconds) throw new UserError('This file is not a video that can be opened.');
+    const id = this.newFolder();
+    const target = join(this.dir(id), 'video.mp4');
+    try {
+      const copy = canPlay(media);
+      const video = copy ? ['-c', 'copy'] : [...(await this.encoders.available())[0]!.args(20_000, media.fps), '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac', '-b:a', '192k'];
+      await this.ffmpeg.run(['-i', file, '-map', '0:v:0', '-map', '0:a:0?', ...video, '-movflags', '+faststart', target], {
+        onSeconds: (done, speed) => onProgress(Math.min(1, done / media.seconds), speed > 0 ? (media.seconds - done) / speed : null),
+      });
+      const ready = await this.ffmpeg.probe(target);
+      const name = basename(file, extname(file)).slice(0, 80);
+      await this.create(id, name, new Date().toISOString(), [], {
+        video: 'video.mp4', mic: null, duration: ready.seconds, width: ready.width, height: ready.height, fps: Math.min(60, Math.round(ready.fps) || 30), hasSound: ready.audioCodec !== null,
+      });
+      return id;
+    } catch (error) {
+      rmSync(this.dir(id), { recursive: true, force: true });
+      if (error instanceof UserError) throw error;
+      log('error', `Import failed: ${file}`, error);
+      throw new UserError('This video could not be opened. Try another format, such as MP4.');
+    }
+  }
+
+  private async create(id: string, name: string, createdAt: string, marks: number[], source: Source): Promise<void> {
+    const count = Math.min(60, Math.max(12, Math.ceil(source.duration)));
+    // Long videos only read key frames: the strip does not need more.
+    await this.ffmpeg.run([...(source.duration > 120 ? ['-skip_frame', 'nokey'] : []), '-i', join(this.dir(id), source.video),
+      '-vf', `fps=${count / source.duration}:start_time=0:round=down,scale=640:-2`, '-frames:v', String(count), '-q:v', '4', join(this.dir(id), 'strip-%03d.jpg')]);
+    writeJson(join(this.dir(id), 'project.json'), createProject({ id, name, createdAt, source, marks, info: await this.info() }));
+  }
+}
+
+const canPlay = (m: MediaInfo) => PLAYABLE.video.includes(m.videoCodec) && PLAYABLE.pixels.includes(m.pixelFormat) && (m.audioCodec === null || PLAYABLE.audio.includes(m.audioCodec));

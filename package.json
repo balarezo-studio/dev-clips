@@ -1,0 +1,33 @@
+{
+  "name": "dev-clips",
+  "productName": "Dev Clips",
+  "version": "0.1.0",
+  "description": "Record, cut, annotate and share short clips.",
+  "author": "Balarezo Studio S.A.C.",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node tests/e2e/run.mjs",
+    "ffmpeg": "node scripts/get-ffmpeg.mjs",
+    "dist": "electron-vite build && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

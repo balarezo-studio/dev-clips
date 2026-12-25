@@ -1,0 +1,30 @@
+appId: com.balarezostudio.clips
+copyright: Copyright © 2026 Balarezo Studio S.A.C.
+directories: { output: dist, buildResources: build }
+files: [out/**, package.json]
+extraResources:
+  - { from: vendor/win32, to: ffmpeg }
+  - { from: licenses, to: licenses }
+  - { from: LICENSE, to: licenses/DevClips.txt }
+# English only: the interface has one language.
+electronLanguages: [en-US]
+asar: true
+compression: normal
+npmRebuild: false
+win:
+  icon: build/icon.ico
+  target: [{ target: nsis, arch: x64 }, { target: portable, arch: x64 }]
+nsis:
+  artifactName: DevClips-Setup-${version}.${ext}
+  # Asks where to install (this user or everyone, and the folder) and creates the icons.
+  oneClick: false
+  perMachine: false
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  # Clips and settings are the person's work: uninstalling leaves them.
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: DevClips-Portable-${version}.${ext}
+publish: null

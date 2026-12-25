@@ -1,0 +1,256 @@
+/**
+ * Drives the real app. Scenarios: edit (open, cut, frame, annotate, export), record (screen, voice, marks), replay (last 30 s).
+ * Usage: xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/run.mjs <edit|record|replay> <video.mp4> [screenshots folder]
+ * Needs Playwright and vendor/<platform>/ffmpeg. Sound output is muted.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const require = createRequire(import.meta.url);
+let playwright;
+try { playwright = require('playwright'); } catch { playwright = require('playwright-core'); }
+const { _electron } = playwright;
+/** An installed copy of the app, or the one built in out/. */
+const installed = process.env.DEV_CLIPS_EXE;
+const root = resolve(import.meta.dirname, '../..');
+const scenario = process.argv[2];
+const video = resolve(process.argv[3] ?? '');
+const shots = resolve(process.argv[4] ?? join(tmpdir(), 'dev-clips-shots'));
+const ffmpeg = join(root, 'vendor', process.platform, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+const work = mkdtempSync(join(tmpdir(), 'dev-clips-e2e-'));
+mkdirSync(shots, { recursive: true });
+
+let failed = 0;
+const check = (name, ok, detail = '') => { if (!ok) failed += 1; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail === '' ? '' : `  (${detail})`}`); };
+const info = (file) => { const t = spawnSync(ffmpeg, ['-hide_banner', '-i', file], { encoding: 'utf8' }).stderr; const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(t); return { seconds: d ? d[1] * 3600 + d[2] * 60 + Number(d[3]) : 0, text: t }; };
+const pixel = (file, time, x, y, w = 8, h = 8) => [...execFileSync(ffmpeg, ['-v', 'error', '-ss', String(time), '-i', file, '-frames:v', '1', '-vf', `crop=${w}:${h}:${x}:${y},scale=1:1:flags=area`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'])];
+const loud = (file, from, seconds) => Number(/max_volume: (-?[\d.]+)/.exec(spawnSync(ffmpeg, ['-hide_banner', '-ss', String(from), '-t', String(seconds), '-i', file, '-af', 'volumedetect', '-vn', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1] ?? -99);
+
+const app = await _electron.launch({
+  colorScheme: null,
+  cwd: root,
+  executablePath: installed ?? require('electron'),
+  args: [...(installed ? [] : ['.']), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--mute-audio', '--use-fake-device-for-media-stream', '--force-device-scale-factor=1'],
+  env: { ...process.env, CLIP_TEST: work, CLIP_TEST_IMPORT: video },
+});
+app.process().stderr.on('data', (d) => { if (/ ERROR | WARN /.test(String(d))) console.log(String(d).trim()); });
+const page = await app.firstWindow();
+page.on('pageerror', (e) => check('no page errors', false, e.message));
+page.on('console', (m) => { if (m.type() === 'error') console.log('console:', m.text()); });
+const shot = async (name) => { await page.waitForTimeout(350); await page.screenshot({ path: join(shots, `${name}.png`) }); };
+const button = (name) => page.getByRole('button', { name, exact: true });
+const at = async (testId, x, y) => { const b = await page.getByTestId(testId).boundingBox(); return [b.x + b.width * x, b.y + b.height * y]; };
+const dragOn = async (testId, a, b) => { const [x1, y1] = await at(testId, ...a), [x2, y2] = await at(testId, ...b); await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 4 }); await page.mouse.move(x2, y2, { steps: 4 }); await page.mouse.up(); };
+const exported = () => readdirSync(join(work, 'Dev Clips')).filter((f) => f.endsWith('.mp4')).map((f) => join(work, 'Dev Clips', f));
+const exportNow = async () => { const before = new Set(exported()); await button('Export and copy').click(); await page.locator('.done').waitFor({ timeout: 170_000 }); return exported().find((f) => !before.has(f)); };
+
+const until = async (test, ms = 5000) => { for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(100)) if (await test()) return true; return false; };
+/** A moving picture in a window of its own, with a clock to see which seconds were recorded. */
+const showGame = async () => {
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({ BrowserWindow }) => {
+    const game = new BrowserWindow({ width: 1280, height: 720, title: 'MyGame', backgroundColor: '#112233', webPreferences: { backgroundThrottling: false, spellcheck: false } });
+    globalThis.game = game;
+    game.setMenuBarVisibility(false);
+    void game.loadURL(`data:text/html,${encodeURIComponent('<title>MyGame</title><body style="margin:0;overflow:hidden;background:linear-gradient(120deg,%23234,%23925);font:700 200px sans-serif;color:white"><div id=t style="position:absolute;top:200px;left:60px"></div><div id=b style="position:absolute;width:120px;height:120px;background:orange"></div><script>const s=Date.now();(function f(){const e=(Date.now()-s)/1000;t.textContent=e.toFixed(2);b.style.transform=`translate(${(e*300)%1100}px,60px)`;requestAnimationFrame(f)})()</script>'.replaceAll('%23', '#'))}`);
+  });
+  await opened;
+};
+const closeGame = () => app.evaluate(() => globalThis.game.destroy());
+const startRecording = async (what) => {
+  await page.getByRole('radio', { name: what }).click({ timeout: 15_000 });
+  const [bar] = await Promise.all([app.waitForEvent('window'), page.locator('.record .primary').click()]);
+  await bar.locator('.glass-pill').first().waitFor();
+  return bar;
+};
+
+const encoders = () => /Video encoders: (.*)/.exec(readFileSync(join(work, 'user', 'logs', 'app.log'), 'utf8'))?.[1];
+
+async function editing() {
+  await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
+  await shot('home-empty');
+  await button('Open a video').click();
+  await page.getByTestId('strip').waitFor({ timeout: 60_000 });
+  const total = info(video).seconds;
+  check('opens a video', (await page.locator('.piece').count()) === 1);
+
+  // Cut twice: the middle piece is selected by itself.
+  await page.mouse.click(...await at('strip', 0.375, 0.6));
+  await page.mouse.click(...await at('strip', 0.5625, 0.6));
+  check('two cuts make three pieces', (await page.locator('.piece').count()) === 3);
+  check('the middle piece is selected', (await page.locator('.piece.selected .tag').innerText()).startsWith('2'));
+  await shot('cut');
+  await page.keyboard.press('Delete');
+  check('Del removes the piece', (await page.locator('.piece').count()) === 2);
+  await page.keyboard.press('Control+z');
+  check('Ctrl+Z brings it back', (await page.locator('.piece').count()) === 3);
+  await page.locator('.piece-row').nth(1).click();
+  await button('Delete piece 2').click();
+
+  // Frame only the second piece.
+  await page.keyboard.press('f');
+  await page.mouse.click(...await at('strip', 0.7, 0.6));
+  await dragOn('stage', [0.99, 0.99], [0.6, 0.6]);
+  await dragOn('frame-box', [0.5, 0.5], [0.75, 0.75]);
+  const zoom = await page.locator('.side-panel .mono').innerText();
+  check('dragging a corner zooms in', parseFloat(zoom) > 1.5, zoom);
+  check('only that piece changed', (await page.locator('.tag').first().innerText()).includes('Full picture'));
+  await shot('frame');
+
+  // Note with an arrow, a circle and a text.
+  await page.keyboard.press('n');
+  await dragOn('draw', [0.75, 0.38], [0.62, 0.62]);
+  await page.getByRole('radio', { name: 'Circle' }).click();
+  await dragOn('draw', [0.5, 0.62], [0.62, 0.84]);
+  await page.getByLabel('Note text').fill('Hand is too stiff');
+  await button('Bug').click();
+  check('one note', (await page.locator('.marker').count()) === 1);
+  await page.getByRole('radio', { name: 'High', exact: true }).click();
+  await shot('note');
+  await button('Count from here').click();
+  await page.keyboard.press('Shift+ArrowRight');
+  check('counts frames', (await page.locator('.count').innerText()).startsWith('+10 frames'));
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.locator('.count').click();
+  await button('Copy as image').click();
+  check('copies the note as an image', await until(() => app.evaluate(({ clipboard }) => clipboard.has('image/png'))));
+  await button('Save note list').click();
+  await page.getByText('The note list was saved as a PDF.').waitFor({ timeout: 20_000 });
+  const pdf = join(work, 'Dev Clips', readdirSync(join(work, 'Dev Clips')).find((f) => f.endsWith('.pdf')));
+  check('saves the note list', statSync(pdf).size > 20_000, `${statSync(pdf).size} bytes`);
+  copyFileSync(pdf, join(shots, 'note-list.pdf'));
+  await button('Close message').click();
+  await button('Clip info').click();
+  await page.getByLabel('Project').fill('MyGame'); await page.getByLabel('Build').fill('0.4.2'); await page.getByLabel('Recorded by').fill('Alex');
+  await shot('clip-info');
+  await button('Done').click();
+  await page.locator('h2').first().click();
+
+  // Play over the note: it must stop there and go on.
+  const noteTime = await page.locator('.time').innerText();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press(' ');
+  const shown = () => page.locator('.time').innerText();
+  check('playback stops at the note', await until(async () => (await shown()) === noteTime), noteTime);
+  await page.waitForTimeout(1000);
+  check('and holds the picture', (await shown()) === noteTime);
+  check('playback goes on after it', await until(async () => (await shown()) > noteTime));
+  await page.keyboard.press(' ');
+
+  // Export.
+  await button('Export').click();
+  await shot('export');
+  const kept = total * (1 - 0.1875) + 2;
+  await page.getByRole('radio', { name: /^Extra light/ }).click();
+  const light = await exportNow();
+  await shot('done');
+  console.log(`Encoders: ${encoders()}`);
+  check('the file is on the clipboard', await page.getByText('Copied. Paste it anywhere.').isVisible());
+  if (process.platform === 'win32') check('Windows can paste it', execFileSync('powershell.exe', ['-NoProfile', '-Sta', '-Command', '(Get-Clipboard -Format FileDropList).FullName'], { encoding: 'utf8' }).trim() === light);
+  check('Extra light stays under 10 MB', statSync(light).size < 10e6, `${(statSync(light).size / 1e6).toFixed(1)} MB`);
+  const media = info(light);
+  check('length = pieces + note', Math.abs(media.seconds - kept) < 0.5, `${media.seconds} s, expected ${kept.toFixed(2)}`);
+  const held = noteTime.split(':').reduce((m, s) => m * 60 + Number(s), 0);
+  const size = /(\d{3,4})x(\d{3,4})/.exec(media.text);
+  const [w, h] = [Number(size[1]), Number(size[2])];
+  const colour = pixel(light, held + 1, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
+  check('the arrow is in the video while it holds', colour[0] > 150 && colour[2] < 110, colour.join(','));
+  const after = pixel(light, held + 2.3, Math.round(w * 0.685) - 3, Math.round(h * 0.5) - 3, 6, 6);
+  check('and gone after', Math.abs(after[0] - colour[0]) + Math.abs(after[1] - colour[1]) > 40, after.join(','));
+  if (/Audio:/.test(media.text)) check('silence while the picture holds', loud(light, held + 0.3, 1.4) < -60);
+  execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', String(held + 1), '-i', light, '-frames:v', '1', join(shots, 'exported-note.png')]);
+}
+
+async function recording() {
+  // Record the screen with a voice, mark a moment, mute, stop.
+  await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
+  await page.getByRole('switch', { name: /Microphone/ }).click();
+  await page.getByText(/Good level|Quiet|Too loud|Say something/).waitFor();
+  await page.waitForTimeout(1500);
+  await shot('home-mic');
+  await showGame();
+  const bar = await startRecording(/^MyGame/);
+  await bar.waitForTimeout(2500);
+  await bar.getByRole('button', { name: 'Mark' }).click();
+  await bar.waitForTimeout(500);
+  await bar.screenshot({ path: join(shots, 'bar.png'), omitBackground: true });
+  await bar.waitForTimeout(3000);
+  await bar.getByRole('button', { name: /Stop/ }).click();
+  await page.getByTestId('strip').waitFor({ timeout: 30_000 });
+  await closeGame();
+  check('the recording opens in the editor', (await page.locator('.piece').count()) === 1);
+  check('the mark is on the video strip', (await page.locator('.marker').count()) === 1);
+  await page.waitForTimeout(500);
+  await shot('recorded');
+  const folder = readdirSync(join(work, 'Dev Clips', 'Library')).sort().at(-1);
+  const raw = readdirSync(join(work, 'Dev Clips', 'Library', folder)).find((f) => f.startsWith('video.'));
+  const rec = info(join(work, 'Dev Clips', 'Library', folder, raw));
+  check('the recording has the right length', rec.seconds > 5 && rec.seconds < 9, `${rec.seconds} s, ${/Video: (\w+)/.exec(rec.text)?.[1]}, ${/([\d.]+) fps/.exec(rec.text)?.[1] ?? '?'} fps`);
+  await button('Export').click();
+  await page.getByRole('radio', { name: /^Light Always/ }).click();
+  await page.getByRole('switch', { name: /Cover/ }).click();
+  const voice = await exportNow();
+  check('the voice is in the export', loud(voice, 2, 5) > -40, `${loud(voice, 2, 5)} dB`);
+  check('the cover adds 2 s', Math.abs(info(voice).seconds - rec.seconds - 2) < 0.3, `${info(voice).seconds} s`);
+  execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', '1', '-i', voice, '-frames:v', '1', join(shots, 'exported-cover.png')]);
+  check('Light stays under 20 MB', statSync(voice).size < 20e6, `${(statSync(voice).size / 1e6).toFixed(1)} MB`);
+  await button('Record another').click();
+  await button('My clips').click();
+  await shot('my-clips');
+  await button('Settings').click();
+  await shot('settings');
+  await page.getByRole('radio', { name: 'Light theme' }).click();
+  await button('Record').first().click();
+  await page.locator('.source[role=radio]').first().waitFor();
+  await shot('home-light');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 600));
+  await shot('small-home');
+  await button('Recent clip').or(page.locator('.recent-clips .clip')).first().click();
+  await page.getByTestId('strip').waitFor();
+  await shot('small-editor');
+  await button('Export').click();
+  await shot('small-export');
+}
+
+async function replaying() {
+  await page.locator('.source[role=radio]').first().waitFor({ timeout: 20_000 });
+  await page.getByRole('switch', { name: /Microphone/ }).click();
+  await page.getByRole('radio', { name: 'Last 30 s' }).click();
+  await shot('home-replay');
+  await showGame();
+  const bar = await startRecording(/Full screen/);
+  await bar.waitForTimeout(39_000);
+  await bar.getByRole('button', { name: /Save last 30 s/ }).click();
+  await bar.getByText('Last 30 seconds saved').waitFor({ timeout: 8000 });
+  await bar.screenshot({ path: join(shots, 'bar-replay.png'), omitBackground: true });
+  await bar.waitForTimeout(5000);
+  await bar.getByRole('button', { name: /Save last 30 s/ }).click();
+  await bar.waitForTimeout(3000);
+  await bar.getByRole('button', { name: /Stop/ }).click();
+  await page.getByTestId('strip').waitFor({ timeout: 30_000 });
+  await closeGame();
+  const library = join(work, 'Dev Clips', 'Library');
+  const clips = readdirSync(library).sort();
+  check('two presses, two clips, nothing left over', clips.length === 2 && clips.every((c) => existsSync(join(library, c, 'project.json')) && !existsSync(join(library, c, 'replay'))), clips.length);
+  const files = clips.map((c) => join(library, c, readdirSync(join(library, c)).find((f) => f.startsWith('video.')))).map((f) => ({ f, seconds: info(f).seconds })).sort((a, b) => b.seconds - a.seconds);
+  check('the first keeps the last 30 s', files[0].seconds >= 29.5 && files[0].seconds < 34, `${files[0].seconds} s`);
+  check('the second keeps what came after', files[1].seconds > 3 && files[1].seconds < 9, `${files[1].seconds} s`);
+  const mic = join(files[0].f, '..', 'mic.webm');
+  check('the voice covers the same seconds', Math.abs(info(mic).seconds - files[0].seconds) < 1, `${info(mic).seconds} s`);
+  for (const [name, time] of [['start', 0.5], ['middle', 15], ['end', files[0].seconds - 1]]) execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', String(time), '-i', files[0].f, '-frames:v', '1', join(shots, `replay-${name}.png`)]);
+}
+
+try {
+  await { edit: editing, record: recording, replay: replaying }[scenario]();
+} catch (error) {
+  check('the run finishes', false, error.message);
+  await page.screenshot({ path: join(shots, `failure-${scenario}.png`) }).catch(() => {});
+} finally {
+  await app.close().catch(() => {});
+  rmSync(work, { recursive: true, force: true });
+}
+console.log(failed ? `${failed} checks failed` : 'All checks passed');
+process.exit(failed ? 1 : 0);

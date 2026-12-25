@@ -1,0 +1,161 @@
+/** One open clip: its history, what is selected, and saving. Views read this and send commands. */
+import * as edit from '@core/commands';
+import { buildGraph, COVER_SECONDS, type ExportSound } from '@core/exportPlan';
+import { commit, createHistory, endGesture, redo, undo, type History } from '@core/history';
+import { framingRect, type Note, type Piece, type Project, type Shape } from '@core/model';
+import { planEncoding, type LevelId } from '@core/quality';
+import { clipLength, clipTimeOf, clipTimeOfSource, holdLength, locate, notesInPiece, snapToFrame } from '@core/timeline';
+import type { OpenedClip } from '@shared/api';
+import { call, messageOf } from '../lib/bridge';
+import { coverPicture, notePicture } from '../lib/drawNote';
+import { Player } from '../lib/player';
+import { Store } from '../lib/store';
+
+export type Mode = 'cut' | 'frame' | 'note';
+export type Tool = 'arrow' | 'ellipse' | 'pencil' | 'text';
+
+interface EditorState { history: History<Project>; mode: Mode; tool: Tool; pieceId: string | null; /** Clip time the frame counter starts from. */ countFrom: number | null }
+
+const SAVE_DELAY = 600;
+
+export class EditorSession extends Store<EditorState> {
+  readonly media: OpenedClip['media'];
+  readonly player: Player;
+  private lastCut: number | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private saved: Project;
+
+  constructor(clip: OpenedClip, private readonly onProblem: (message: string) => void) {
+    super({ history: createHistory(clip.project), mode: 'cut', tool: 'arrow', pieceId: null, countFrom: null });
+    this.media = clip.media;
+    this.saved = clip.project;
+    this.player = new Player(() => this.project);
+  }
+
+  get project(): Project { return this.get().history.present; }
+
+  apply(command: edit.Command, gesture: string | null = null): boolean {
+    const before = this.project;
+    this.replace(commit(this.get().history, command(before), gesture));
+    return this.project !== before;
+  }
+
+  endGesture = () => this.set({ history: endGesture(this.get().history) });
+  undo = () => this.replace(undo(this.get().history));
+  redo = () => this.replace(redo(this.get().history));
+
+  private replace(history: History<Project>): void {
+    const piecesChanged = history.present.pieces !== this.project.pieces;
+    this.set({ history });
+    if (!history.present.pieces.some((p) => p.id === this.get().pieceId)) this.set({ pieceId: null });
+    if (piecesChanged && !history.gesture) this.player.refresh();
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush().catch((error) => this.onProblem(messageOf(error))), SAVE_DELAY);
+  }
+
+  async flush(): Promise<void> {
+    clearTimeout(this.timer);
+    const { project } = this;
+    if (project === this.saved) return;
+    await call('clips:save', project);
+    this.saved = project;
+  }
+
+  setMode(mode: Mode): void {
+    this.player.pause();
+    this.set({ mode });
+    if (mode !== 'cut') this.selectAt(this.player.get().time);
+  }
+
+  /** Where the playhead is. */
+  here(): { index: number; source: number; piece: Piece } {
+    const position = locate(this.project, this.player.get().time);
+    return { ...position, piece: this.project.pieces[position.index]! };
+  }
+
+  /** The note on the picture right now. */
+  noteHere(): Note | null {
+    const { source, piece } = this.here();
+    return notesInPiece(this.project, piece).find((n) => Math.abs(n.time - source) < 0.75 / this.project.source.fps) ?? null;
+  }
+
+  selectAt(time: number): void { this.set({ pieceId: this.project.pieces[locate(this.project, time).index]?.id ?? null }); }
+
+  selectPiece(id: string): void {
+    this.set({ pieceId: id });
+    if (this.here().piece.id === id) return;
+    const index = this.project.pieces.findIndex((p) => p.id === id);
+    this.player.seek(clipTimeOf(this.project, { index, source: this.project.pieces[index]!.start }));
+  }
+
+  goToSource(source: number): void {
+    const time = clipTimeOfSource(this.project, source);
+    if (time === null) return;
+    this.player.pause();
+    this.player.seek(time);
+    if (this.get().mode !== 'cut') this.selectAt(time);
+  }
+
+  /** The second cut selects the part between the two, which is usually the one to delete. */
+  cut(time: number): void {
+    const source = snapToFrame(this.project, locate(this.project, time).source);
+    if (!this.apply(edit.cutAt(time))) return;
+    const { pieces } = this.project;
+    const between = pieces.find((p) => (p.start === source && p.end === this.lastCut) || (p.end === source && p.start === this.lastCut));
+    this.lastCut = source;
+    this.set({ pieceId: between?.id ?? null });
+    this.player.seek(time);
+  }
+
+  deleteSelected(): void {
+    const { mode, pieceId } = this.get();
+    const note = mode === 'note' ? this.noteHere() : null;
+    if (note) this.apply(edit.deleteNote(note.id));
+    else if (mode === 'cut' && pieceId) this.apply(edit.deletePiece(pieceId));
+  }
+
+  /** Changes the note on the picture, creating it when there is none. */
+  editNote(change: (id: string, size: number) => edit.Command, gesture: string | null = null): void {
+    this.player.pause();
+    const { source, piece } = this.here();
+    const note = this.noteHere();
+    const id = note?.id ?? edit.nextId('n', this.project.notes);
+    const command = change(id, framingRect(piece.framing).w);
+    this.apply(note ? command : edit.sequence(edit.addNote(id, source), command), gesture && `${gesture}:${id}`);
+  }
+
+  addShape = (shape: Shape) => this.editNote((id) => edit.addShape(id, shape));
+
+  seconds = (withNotes: boolean, withCover = false) => clipLength(this.project) + (withNotes ? holdLength(this.project) : 0) + (withCover ? COVER_SECONDS : 0);
+
+  /** Each note over its own frame of the video, for the note list. */
+  async noteImages(): Promise<ArrayBuffer[]> {
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous'; video.muted = true; video.preload = 'auto'; video.src = this.media.video;
+    const wait = (name: string) => new Promise<void>((resolve, reject) => { video.addEventListener(name, () => resolve(), { once: true }); video.addEventListener('error', () => reject(new Error('The video could not be read.')), { once: true }); });
+    await wait('loadeddata');
+    const images: ArrayBuffer[] = [];
+    for (const piece of this.project.pieces) {
+      const view = framingRect(piece.framing);
+      const width = 1280, height = Math.round((width * view.h * video.videoHeight) / (view.w * video.videoWidth));
+      for (const note of notesInPiece(this.project, piece)) {
+        const ready = wait('seeked');
+        video.currentTime = note.time + 0.001;
+        await ready;
+        images.push(await notePicture(note, view, width, height, video, 'image/jpeg'));
+      }
+    }
+    video.removeAttribute('src'); video.load();
+    return images;
+  }
+
+  /** The cover and one picture per held note, at the size of the exported video. */
+  async overlays(level: LevelId, sound: ExportSound, withNotes: boolean, withCover: boolean, appName: string): Promise<ArrayBuffer[]> {
+    const { project } = this;
+    const encoding = planEncoding(level, project.source, this.seconds(withNotes, withCover));
+    if (!encoding) return [];
+    const { width, height, fps } = encoding;
+    const { overlays } = buildGraph({ project, width, height, fps, sound, withNotes, withCover });
+    return Promise.all(overlays.map((o) => o.kind === 'cover' ? coverPicture(project, appName, width, height) : notePicture(project.notes.find((n) => n.id === o.noteId)!, framingRect(o.framing), width, height)));
+  }
+}

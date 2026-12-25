@@ -1,0 +1,70 @@
+# Builds the installer and the portable on Windows, installs it, and drives the installed app.
+# With a tag (v1.2.3) it also prepares a draft release. A person publishes it.
+name: windows
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run ffmpeg
+      - run: npm run dist
+      - name: Install in a chosen folder
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/DevClips-Setup-*.exe).FullName
+          Start-Process $setup -ArgumentList '/S', '/currentuser', '/D=C:\Apps\Dev Clips' -Wait
+          if (-not (Test-Path 'C:\Apps\Dev Clips\Dev Clips.exe')) { throw 'The app is not in the chosen folder' }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Dev Clips.lnk")) { throw 'There is no desktop icon' }
+      - name: Test videos
+        shell: bash
+        run: |
+          mkdir -p shots
+          vendor/win32/ffmpeg.exe -v error -f lavfi -i "testsrc2=s=1920x1080:r=60:d=32" -f lavfi -i "sine=440:r=48000:d=32" -vf "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.5:t=fill" -c:v libopenh264 -b:v 12M -pix_fmt yuv420p -c:a aac "Test clip.mp4"
+      - run: npm i --no-save playwright-core
+      - name: Edit and export
+        shell: bash
+        run: node tests/e2e/run.mjs edit "Test clip.mp4" shots/edit
+        env: { DEV_CLIPS_EXE: 'C:\Apps\Dev Clips\Dev Clips.exe' }
+      - name: Record the screen
+        if: always()
+        shell: bash
+        run: node tests/e2e/run.mjs record "Test clip.mp4" shots/record
+        env: { DEV_CLIPS_EXE: 'C:\Apps\Dev Clips\Dev Clips.exe' }
+      - name: Save the last 30 seconds
+        if: always()
+        shell: bash
+        run: node tests/e2e/run.mjs replay "Test clip.mp4" shots/replay
+        env: { DEV_CLIPS_EXE: 'C:\Apps\Dev Clips\Dev Clips.exe' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots, path: shots, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        with: { name: DevClips-windows, path: 'dist/DevClips-*.exe', retention-days: 7, compression-level: 0 }
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: DevClips-windows, path: dist }
+      - run: (cd dist && sha256sum *.exe > SHA256SUMS.txt) && gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Dev Clips ${GITHUB_REF_NAME#v}" --notes-file docs/RELEASE_NOTES.md
+        env: { GH_TOKEN: '${{ github.token }}' }
