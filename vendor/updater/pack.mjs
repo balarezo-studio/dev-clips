@@ -94,6 +94,11 @@ function main([command, ...rest]) {
   }
   if (command === 'release') {
     const state = readJson(join(o.folder, STATE));
+    // What is published has to be what people installed, or every update downloads a part that did not change.
+    const listed = (parts) => new Map(parts.flatMap((p) => p.files.map((f) => [f.path, f.sha256])));
+    const then = listed(state.parts), now = listed(partsOf(config, o.folder));
+    const moved = [...new Set([...then.keys(), ...now.keys()])].filter((f) => then.get(f) !== now.get(f));
+    if (moved.length) throw new Error(`The folder changed after "state": ${moved.slice(0, 5).join(', ')}`);
     mkdirSync(o.out, { recursive: true });
     const parts = state.parts.map((part) => {
       const data = zip(part.files.map((f) => ({ path: f.path, data: readFileSync(join(o.folder, f.path)) })));
