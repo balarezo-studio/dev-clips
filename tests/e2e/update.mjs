@@ -84,7 +84,6 @@ try {
   check('Later keeps the app open and unchanged', running() && version() === first);
   await app.close();
   check('it changes when the app closes', await until(() => version() === next(1)), version());
-  await page.waitForTimeout(0).catch(() => {});
   await new Promise((r) => setTimeout(r, 2000));
   check('and does not open it again', !running());
   check('Windows shows the new version', await until(() => windowsVersion() === next(1), 10_000), windowsVersion());
