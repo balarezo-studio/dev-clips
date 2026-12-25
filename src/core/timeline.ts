@@ -22,6 +22,10 @@ export const visibleNotes = (project: Project) => project.pieces.flatMap((p) => 
 
 export const holdLength = (project: Project) => visibleNotes(project).reduce((sum, n) => sum + n.hold, 0);
 
+/** Time since the start of the finished video: clip time plus the notes already shown. */
+export const playedTime = (project: Project, clipTime: number) =>
+  visibleNotes(project).reduce((sum, n) => ((clipTimeOfSource(project, n.time) ?? Infinity) < clipTime - EPSILON ? sum + n.hold : sum), clipTime);
+
 /** Graphics on the picture at a source moment, the first one drawn first. */
 export const graphicsAt = (project: Project, source: number) => project.graphics.filter((g) => source >= g.start - EPSILON && source < g.end - EPSILON);
 

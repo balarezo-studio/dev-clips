@@ -1,4 +1,4 @@
-import { useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { preciseClock } from '@core/format';
 import { clipLength, clipTimeOf, lanes, pieceLength, visibleGraphics, type Span } from '@core/timeline';
 import { setGraphicSpan } from '@core/commands';
@@ -53,10 +53,12 @@ export function Timeline({ session }: { session: EditorSession }) {
     if (mode === 'cut') { setHover(null); session.cut(timeAt(slots, x(event))); } else scrub(event);
   };
   const graphics = visibleGraphics(project), rows = lanes(graphics);
+  const showGraphics = graphics.length > 0 || mode === 'graphic';
+  const { music } = project;
   const selected = slots[project.pieces.findIndex((p) => p.id === pieceId)];
 
   return (
-    <div className={`timeline ${mode} ${graphics.length || mode === 'graphic' ? 'with-graphics' : ''}`}>
+    <div className={`timeline ${mode}`} style={{ '--graphics': showGraphics ? '58px' : '0px', '--music': music ? '32px' : '0px' } as CSSProperties}>
       <div className="timeline-inner" ref={box}>
         <div className="ruler" data-testid="ruler" title="Drag to move through the video" onPointerDown={scrub} />
         <div className="strip" data-testid="strip" onPointerDown={press} onPointerMove={(e) => mode === 'cut' && setHover(x(e))} onPointerLeave={() => setHover(null)}>
@@ -75,12 +77,13 @@ export function Timeline({ session }: { session: EditorSession }) {
           {project.notes.map((note, i) => <Marker key={note.id} session={session} slots={slots} source={note.time} number={i + 1} hold={note.hold} />)}
           {hover !== null && <div className="cut-line" style={{ left: hover }}><Icon name="cut" size={16} /></div>}
         </div>
-        {(graphics.length > 0 || mode === 'graphic') && (
+        {showGraphics && (
           <div className="graphics" data-testid="graphics" onPointerDown={(e) => { session.selectGraphic(null); scrub(e); }}>
             {!graphics.length && <small className="graphics-hint">Draw on the picture. Each graphic is a block here: drag it to move it, or an end to stretch it.</small>}
             {graphics.map((g, i) => <Block key={g.graphic.id} session={session} slots={slots} span={g} graphic={g.graphic} row={rows[i]!} timeOf={(e) => timeAt(slots, x(e))} />)}
             <i className="graphics-end" style={{ top: Math.max(0, ...rows.map((r) => r + 1)) * ROW }} />
           </div>)}
+        {music && <button type="button" className="music-row" title="Change the music" onClick={() => session.setMode('music')}><Icon name="music" size={14} /><span>{music.title}</span></button>}
         <div className="playhead" style={{ left: xOf(slots, time) }}><span className="playhead-grip" /></div>
         {mode === 'cut' && selected && project.pieces.length > 1 && (
           <div className="bubble" style={{ left: Math.min(Math.max(94, selected.left + selected.width / 2), Math.max(94, width - 94)) }}><Button icon="trash" onClick={() => session.deleteSelected()}>Delete piece</Button><Key>Del</Key></div>)}
@@ -94,7 +97,7 @@ function Marker({ session, slots, source, number, hollow, hold }: { session: Edi
   if (index < 0) return null;
   const time = clipTimeOf(session.project, { index, source });
   return (
-    <button type="button" className="marker" style={{ left: xOf(slots, time) }} aria-label={`${hollow ? 'Mark' : 'Note'} ${number} at ${preciseClock(time)}`} title={hollow ? 'Marked while recording' : `Note: holds the picture ${hold} s`}
+    <button type="button" className="marker" style={{ left: xOf(slots, time) }} aria-label={`${hollow ? 'Mark' : 'Note'} ${number} at ${preciseClock(time)}`} title={hollow ? 'Marked while recording' : `Note: stops the video for ${hold} s`}
       onPointerDown={(e) => e.stopPropagation()} onClick={() => { if (!hollow) session.setMode('note'); session.goToSource(source); }}><Pin number={number} hollow={hollow} />{hold !== undefined && <span className="hold">{hold} s</span>}</button>
   );
 }

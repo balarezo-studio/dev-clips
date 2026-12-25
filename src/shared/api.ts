@@ -1,6 +1,6 @@
 /** The contract between the app and its windows. Main, preload and renderer all compile against this file. */
 import type { ExportSound } from '@core/exportPlan';
-import type { ClipInfo, Project } from '@core/model';
+import type { ClipInfo, Music, Project } from '@core/model';
 import type { Encoding, LevelId } from '@core/quality';
 
 export type Theme = 'light' | 'dark' | 'auto';
@@ -56,6 +56,8 @@ export interface Requests {
   'clips:rename': (id: string, name: string) => void;
   'clips:delete': (id: string) => void;
   'clips:import': () => string | null;
+  /** Asks for a file, or takes the one that was dropped. Null when the person cancels. */
+  'music:import': (id: string, dropped: string | null) => Music | null;
   'export:start': (request: ExportRequest) => ExportResult | null;
   'export:cancel': () => void;
   'export:reveal': (path: string) => void;
@@ -82,4 +84,6 @@ export interface Bridge {
   call<K extends keyof Requests>(channel: K, ...args: Parameters<Requests[K]>): Promise<ReturnType<Requests[K]>>;
   on<K extends keyof Events>(channel: K, listener: (value: Events[K]) => void): () => void;
   signal<K extends keyof Signals>(channel: K, value: Signals[K]): void;
+  /** Where a file dropped on the window is. Empty for anything that is not a file on disk. */
+  pathOf(file: File): string;
 }

@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as cmd from '@core/commands';
 import { buildGraph, segmentFrames, segments } from '@core/exportPlan';
@@ -5,9 +6,10 @@ import { clock, preciseClock, safeFileName, uniqueName } from '@core/format';
 import { commit, createHistory, endGesture, redo, undo } from '@core/history';
 import { lastSegments } from '../../src/main/services/replay';
 import { clampFraming, createProject, framingRect, tagLabel, upgrade, type Project, type Source } from '@core/model';
+import { musicOf, SONGS } from '@core/music';
 import { lowerBitrate, planEncoding, planLevels } from '@core/quality';
 import { reportHtml } from '@core/report';
-import { clipLength, clipTimeOfSource, holdLength, locate, stepFrames, visibleNotes, lanes, spanOf } from '@core/timeline';
+import { clipLength, clipTimeOfSource, holdLength, locate, stepFrames, visibleNotes, lanes, playedTime, spanOf } from '@core/timeline';
 
 const source: Source = { video: 'v.mp4', mic: 'm.webm', duration: 32, width: 2560, height: 1440, fps: 60, hasSound: true };
 const make = (over: Partial<Source> = {}): Project => createProject({ id: 'x', name: 'Test clip', createdAt: '2026-12-25T00:00:00Z', source: { ...source, ...over } });
@@ -95,9 +97,28 @@ describe('graphics', () => {
     const x = run(make(), cmd.addGraphic('g1', 10), cmd.addNote('n1', 11));
     const s = segments(x, 60, true);
     expect(s.map((y) => [y.kind, segmentFrames(y) / 60, y.kind === 'cover' ? 0 : y.graphicIds.length])).toEqual([['play', 10, 0], ['play', 1, 1], ['hold', 2, 1], ['play', 2, 1], ['play', 19, 0]]);
-    const g = buildGraph({ project: x, width: 1920, height: 1080, fps: 60, withNotes: true, sound: { computer: true, voice: false } });
+    const g = buildGraph({ project: x, width: 1920, height: 1080, fps: 60, withNotes: true, sound: { computer: true, voice: false, music: false } });
     expect(g.seconds).toBe(34); expect(g.overlays).toHaveLength(3);
     expect(segments(x, 60, false)).toHaveLength(1);
+  });
+});
+
+describe('music', () => {
+  const p = run(make(), cmd.addNote('n1', 10), cmd.setMusic({ ...musicOf(SONGS[0]!), volume: 0.5 }));
+  const graph = (sound: { computer: boolean; voice: boolean; music: boolean }) => buildGraph({ project: p, width: 1920, height: 1080, fps: 60, withNotes: true, sound });
+  it('goes under the clip, after the voice and before the pictures', () => {
+    const { filter } = graph({ computer: true, voice: true, music: true });
+    expect(filter).toContain('[2:a]'); expect(filter).toContain('atrim=end=34.000000'); expect(filter).toContain('volume=0.500'); expect(filter).toContain('[3:v]overlay'); expect(filter).toContain('[clip][music]amix');
+  });
+  it('can be the only sound, or be left out', () => {
+    const alone = graph({ computer: false, voice: false, music: true });
+    expect(alone.hasSound).toBe(true); expect(alone.filter).toContain('[1:a]'); expect(alone.filter).not.toContain('amix');
+    expect(graph({ computer: false, voice: false, music: false }).hasSound).toBe(false);
+  });
+  it('goes on while a note stops the video', () => { expect(playedTime(p, 9)).toBe(9); expect(playedTime(p, 12)).toBe(14); });
+  it('has every song on disk, with its source written down', () => {
+    const credits = readFileSync('music/README.md', 'utf8');
+    for (const { id, title, author } of SONGS) { expect(existsSync(`music/${id}.ogg`)).toBe(true); expect(credits).toContain(`| \`${id}.ogg\` | ${title} | ${author} | https://`); }
   });
 });
 
@@ -147,12 +168,12 @@ describe('export graph', () => {
   });
   it('numbers the note pictures after the sound inputs', () => {
     const base = { project: cut, width: 1920, height: 1080, fps: 60, withNotes: true };
-    expect(buildGraph({ ...base, sound: { computer: true, voice: true } }).filter).toContain('[2:v]overlay');
-    expect(buildGraph({ ...base, sound: { computer: true, voice: false } }).filter).toContain('[1:v]overlay');
-    expect(buildGraph({ ...base, sound: { computer: false, voice: false } }).hasSound).toBe(false);
+    expect(buildGraph({ ...base, sound: { computer: true, voice: true, music: false } }).filter).toContain('[2:v]overlay');
+    expect(buildGraph({ ...base, sound: { computer: true, voice: false, music: false } }).filter).toContain('[1:v]overlay');
+    expect(buildGraph({ ...base, sound: { computer: false, voice: false, music: false } }).hasSound).toBe(false);
   });
   it('puts the cover first, with its own picture', () => {
-    const g = buildGraph({ project: cut, width: 1920, height: 1080, fps: 60, withNotes: true, withCover: true, sound: { computer: true, voice: true } });
+    const g = buildGraph({ project: cut, width: 1920, height: 1080, fps: 60, withNotes: true, withCover: true, sound: { computer: true, voice: true, music: false } });
     expect(g.overlays.map((o) => o.kind)).toEqual(['cover', 'drawing']);
     expect(g.filter).toContain('[2:v]fps'); expect(g.filter).toContain('[3:v]overlay'); expect(g.filter).toContain('split=4[s1][s2][s3][s4]');
     expect(g.seconds).toBe(30);
@@ -173,9 +194,9 @@ describe('tags, clip info and note list', () => {
     expect(html).not.toContain('<script>'); expect(html).toContain('My &#34;Game&#34;'); expect(html).toContain('1. Bug (medium)'); expect(html).not.toContain('Recorded by');
   });
   it('opens clips saved before these fields existed', () => {
-    const { info: _, graphics: _g, ...old } = p;
+    const { info: _, graphics: _g, music: _m, ...old } = p;
     const opened = upgrade({ ...old, notes: old.notes.map(({ tag: __, ...n }) => ({ ...n, hold: 1 })) } as unknown as Project);
-    expect(opened.info.build).toBe(''); expect(opened.notes[0]!.tag).toBeNull(); expect(opened.graphics).toEqual([]); expect(opened.notes[0]!.hold).toBe(2);
+    expect(opened.info.build).toBe(''); expect(opened.notes[0]!.tag).toBeNull(); expect(opened.graphics).toEqual([]); expect(opened.music).toBeNull(); expect(opened.notes[0]!.hold).toBe(2);
   });
 });
 

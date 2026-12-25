@@ -93,7 +93,7 @@ async function editing() {
   await button('Delete piece 2').click();
 
   // Frame only the second piece.
-  await page.keyboard.press('f');
+  await page.keyboard.press('z');
   await page.mouse.click(...await at('strip', 0.7, 0.6));
   await dragOn('stage', [0.99, 0.99], [0.6, 0.6]);
   await dragOn('frame-box', [0.5, 0.5], [0.75, 0.75]);
@@ -119,6 +119,15 @@ async function editing() {
   await shot('graphics');
   const [fullWidth, fullHeight] = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0], size = w.getSize(); w.setSize(960, 600); return size; });
   await shot('small-graphics');
+  const cut = [];
+  for (const key of 'czgnm') {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(150);
+    if (await page.evaluate(() => [...document.querySelectorAll('.side-panel, .toolbar')].some((e) => e.scrollWidth > e.clientWidth + 1) || document.documentElement.scrollWidth > innerWidth)) cut.push(key);
+  }
+  check('every tool fits in the smallest window', !cut.length, cut.join(' '));
+  await page.keyboard.press('g');
+  await page.getByTestId('block').last().click();
   await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [fullWidth, fullHeight]);
   await page.waitForTimeout(300);
   const graphicAt = (await page.locator('.side-panel .mono').innerText()).split(' – ')[0].split(':').reduce((m, s) => m * 60 + Number(s), 0);
@@ -138,7 +147,7 @@ async function editing() {
   check('one note', (await page.locator('.marker').count()) === 1);
   await page.getByRole('radio', { name: 'High', exact: true }).click();
   await shot('note');
-  await button('Count from here').click();
+  await button('Count frames from here').click();
   await page.keyboard.press('Shift+ArrowRight');
   check('counts frames', (await page.locator('.count').innerText()).startsWith('+10 frames'));
   await page.keyboard.press('Shift+ArrowLeft');
@@ -168,7 +177,8 @@ async function editing() {
   });
   await page.keyboard.press(' ');
   check('playback goes on after the note', await until(() => page.evaluate((note) => seen.at(-1)?.text > note, noteTime), 30_000));
-  const held = await page.evaluate((note) => { const i = seen.findIndex((s) => s.text === note); return i < 0 ? 0 : (seen[i + 1].at - seen[i].at) / 1000; }, noteTime);
+  // The longest time on it: on a busy machine the first change seen can still be from the steps back.
+  const held = await page.evaluate((note) => Math.max(0, ...seen.map((s, i) => s.text === note && seen[i + 1] ? (seen[i + 1].at - s.at) / 1000 : 0)), noteTime);
   check('and holds the picture 2 s on it', held > 1.8, `${held.toFixed(2)} s at ${noteTime}`);
   await page.keyboard.press(' ');
 
@@ -205,6 +215,37 @@ async function editing() {
   check('and gone after', Math.abs(after[0] - colour[0]) + Math.abs(after[1] - colour[1]) > 40, after.join(','));
   if (/Audio:/.test(media.text)) check('silence while the picture holds', loud(light, noteAt + 0.3, 1.4) < -60);
   execFileSync(ffmpeg, ['-v', 'error', '-y', '-ss', String(noteAt + 1), '-i', light, '-frames:v', '1', join(shots, 'exported-note.png')]);
+
+  // Music: a song of the app, then an audio file dropped on the window. It repeats, goes on during the note and fades out.
+  await button('Keep editing').click();
+  const visible = () => page.evaluate(() => { const video = document.querySelector('.picture video'), c = document.createElement('canvas'); c.width = c.height = 8; const x = c.getContext('2d'); x.drawImage(video, 0, 0, 8, 8); return `${video.readyState} ${video.currentTime.toFixed(2)} ${Math.max(...x.getImageData(0, 0, 8, 8).data.filter((_, i) => i % 4 !== 3))}`; });
+  check('the picture is back after an export', await until(async () => { const [ready, time, light] = (await visible()).split(' ').map(Number); return ready >= 2 && time > 1 && light > 30; }, 5000), await visible());
+  await page.keyboard.press('m');
+  check('nine songs', (await page.locator('.song').count()) === 9);
+  await page.getByRole('button', { name: /^Epic/ }).click();
+  check('a chosen song is under the video strip', (await page.locator('.music-row').innerText()).trim() === 'Generic Trailer Music');
+  await button('Listen to Brute Force').click();
+  check('a song can be heard before choosing it', await until(() => page.evaluate(() => document.querySelector('.side-panel audio').currentTime > 0.3)));
+  await button('Stop Brute Force').click();
+  await shot('music');
+  const tone = join(work, 'My tone.wav');
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=f=440:d=4', '-af', 'volume=6dB', tone]);
+  const cdp = await page.context().newCDPSession(page);
+  const [dropX, dropY] = await at('stage', 0.5, 0.5);
+  for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x: dropX, y: dropY, data: { items: [], files: [tone], dragOperationsMask: 1 } });
+  check('an audio file can be dropped on the window', await until(async () => (await page.locator('.music-row').innerText()).trim() === 'My tone', 15_000));
+  await page.getByLabel('Music volume').fill('100');
+  await button('Export').click();
+  await page.getByRole('switch', { name: /Computer sound/ }).click().catch(() => {});
+  await shot('export-music');
+  const song = await exportNow();
+  const end = info(song).seconds;
+  check('the music plays, also during the note', loud(song, 1, 1) > -25 && loud(song, noteAt + 0.3, 1.4) > -25, `${loud(song, noteAt + 0.3, 1.4)} dB`);
+  check('and fades out at the end', loud(song, end - 0.3, 0.3) < loud(song, 1, 1) - 10, `${loud(song, end - 0.3, 0.3)} dB`);
+  await button('Keep editing').click();
+  await button('Export').click();
+  await page.getByRole('switch', { name: /No sound/ }).click();
+  check('No sound leaves no sound', !/Audio:/.test(info(await exportNow()).text));
 }
 
 async function recording() {

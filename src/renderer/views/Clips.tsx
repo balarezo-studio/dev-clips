@@ -34,7 +34,7 @@ function Card({ clip, app }: { clip: ClipSummary; app: App }) {
       {name === null ? <b title={clip.name}>{clip.name}</b> : <input autoFocus aria-label="Clip name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setName(null); }} />}
       <small>{clock(clip.seconds)} · {day(clip.createdAt)}</small>
       {asking ? <div className="row actions"><small className="grow">Move to the Recycle Bin?</small><Button danger onClick={() => void app.remove(clip.id)}>Delete</Button><Button onClick={() => setAsking(false)}>Keep</Button></div>
-        : <div className="row actions"><Button icon="note" aria-label={`Rename ${clip.name}`} title="Rename" onClick={() => setName(clip.name)} /><Button icon="trash" aria-label={`Delete ${clip.name}`} title="Delete" onClick={() => setAsking(true)} /></div>}
+        : <div className="row actions"><Button icon="note" aria-label={`Rename ${clip.name}`} onClick={() => setName(clip.name)}>Rename</Button><Button icon="trash" aria-label={`Delete ${clip.name}`} onClick={() => setAsking(true)}>Delete</Button></div>}
     </div>
   );
 }

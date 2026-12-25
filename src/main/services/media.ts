@@ -1,11 +1,11 @@
-/** clip://<id>/<file>: the only way a window can read a video. Answers ranges, which seeking needs. */
+/** clip://<id>/<file>: the only way a window can read a video or a song (clip://music/<file>). Answers ranges, which seeking needs. */
 import { createReadStream, statSync } from 'node:fs';
 import { extname } from 'node:path';
 import { Readable } from 'node:stream';
 import { protocol } from 'electron';
 import type { Library } from './library';
 
-const TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.jpg': 'image/jpeg' };
+const TYPES: Record<string, string> = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.jpg': 'image/jpeg', '.ogg': 'audio/ogg' };
 
 /** Must run before the app is ready. */
 export const registerScheme = () => protocol.registerSchemesAsPrivileged([{ scheme: 'clip', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);

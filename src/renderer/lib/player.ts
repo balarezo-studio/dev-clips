@@ -1,6 +1,7 @@
 /** Plays a project: skips deleted parts and holds the picture at each note, as the exported video will. */
 import type { Note, Project } from '@core/model';
-import { clipLength, clipTimeOf, locate, notesInPiece, snapToFrame, stepFrames } from '@core/timeline';
+import { FADE_SECONDS } from '@core/music';
+import { clipLength, clipTimeOf, locate, holdLength, notesInPiece, playedTime, snapToFrame, stepFrames } from '@core/timeline';
 import { Store } from './store';
 
 export interface PlayerState { time: number; playing: boolean; holding: string | null }
@@ -8,16 +9,43 @@ export interface PlayerState { time: number; playing: boolean; holding: string |
 export class Player extends Store<PlayerState> {
   private video: HTMLVideoElement | null = null;
   private mic: HTMLAudioElement | null = null;
+  private readonly music = new Audio();
   private index = 0;
   private last = 0;
   private frame = 0;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly project: () => Project) { super({ time: 0, playing: false, holding: null }); }
+  constructor(private readonly project: () => Project) { super({ time: 0, playing: false, holding: null }); this.music.loop = true; }
+
+  /** The song under the clip, or null for none. */
+  setMusic(url: string | null): void {
+    if ((this.music.getAttribute('src') ?? null) === url) return;
+    this.music.pause();
+    if (url) this.music.src = url; else this.music.removeAttribute('src');
+    if (this.get().playing) this.playMusic();
+  }
+
+  /** From the moment on screen. It is not stopped by notes, as in the exported video. */
+  private playMusic(): void {
+    const { music } = this.project();
+    if (!music || !this.music.src) return;
+    this.music.currentTime = playedTime(this.project(), this.get().time) % music.seconds;
+    this.levelMusic();
+    void this.music.play().catch(() => undefined);
+  }
+
+  private levelMusic(): void {
+    const project = this.project();
+    const left = clipLength(project) + holdLength(project) - playedTime(project, this.get().time);
+    if (project.music) this.music.volume = project.music.volume * Math.min(1, Math.max(0, left / FADE_SECONDS));
+  }
 
   attach(video: HTMLVideoElement | null, mic: HTMLAudioElement | null): void {
     this.video = video; this.mic = mic;
-    if (video) this.seek(this.get().time); else this.pause();
+    if (!video) return this.pause();
+    this.seek(this.get().time);
+    // A place asked for before the file is read can be lost, which leaves the picture black.
+    video.addEventListener('loadeddata', () => { if (this.video === video && !this.get().playing) this.show(this.last); }, { once: true });
   }
 
   seek(time: number): void {
@@ -31,7 +59,7 @@ export class Player extends Store<PlayerState> {
     this.last = source;
     this.show(source);
     this.set({ time: clipTimeOf(project, { index, source }), holding: null });
-    if (this.get().playing) this.resume();
+    if (this.get().playing) { this.resume(); this.playMusic(); }
   }
 
   step(frames: number): void { this.pause(); this.seek(stepFrames(this.project(), this.get().time, frames)); }
@@ -42,6 +70,7 @@ export class Player extends Store<PlayerState> {
     const project = this.project();
     if (this.get().time >= clipLength(project) - 1.5 / project.source.fps) this.seek(0);
     this.set({ playing: true });
+    this.playMusic();
     const here = this.noteBetween(this.last - 1e-4, this.last + 1e-4);
     if (here) this.hold(here); else this.resume();
   }
@@ -49,7 +78,7 @@ export class Player extends Store<PlayerState> {
   pause(): void {
     clearTimeout(this.holdTimer);
     cancelAnimationFrame(this.frame);
-    this.video?.pause(); this.mic?.pause();
+    this.video?.pause(); this.mic?.pause(); this.music.pause();
     if (this.get().playing || this.get().holding) this.set({ playing: false, holding: null });
   }
 
@@ -107,6 +136,7 @@ export class Player extends Store<PlayerState> {
     } else this.last = now;
     if (mic && !mic.seeking && !video.seeking && Math.abs(mic.currentTime - video.currentTime) > 0.12) mic.currentTime = video.currentTime;
     this.set({ time: clipTimeOf(project, { index: this.index, source: this.last }) });
+    this.levelMusic();
     this.frame = requestAnimationFrame(this.tick);
   };
 }

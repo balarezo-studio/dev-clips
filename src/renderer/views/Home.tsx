@@ -66,7 +66,8 @@ export function Home({ app }: { app: App }) {
                 </div>))}
             </div>
             <div className="column record">
-              <Segmented className="small lengths" label="What to keep" value={settings.replay} options={[{ value: 0, text: 'All' }, { value: 30, text: 'Last 30 s' }, { value: 60, text: '60 s', name: 'Last 60 s' }]} onChange={(replay) => void app.change({ replay })} />
+              <small>Keep in the clip</small>
+              <Segmented className="small lengths" label="What to keep" value={settings.replay} options={[{ value: 0, text: 'All', name: 'Everything' }, { value: 30, text: 'Last 30 s' }, { value: 60, text: '60 s', name: 'Last 60 s' }]} onChange={(replay) => void app.change({ replay })} />
               <Button primary className="big" disabled={!source || starting} onClick={() => void start()}>{starting ? 'Starting…' : settings.replay ? 'Start' : 'Record'}</Button>
             </div>
           </div>

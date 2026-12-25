@@ -4,6 +4,7 @@ directories: { output: dist, buildResources: build }
 files: [out/**, package.json]
 extraResources:
   - { from: vendor/win32, to: ffmpeg }
+  - { from: music, to: music }
   - { from: licenses, to: licenses }
   - { from: LICENSE, to: licenses/DevClips.txt }
 # English only: the interface has one language.

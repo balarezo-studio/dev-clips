@@ -11,7 +11,7 @@ import { coverPicture, notePicture } from '../lib/drawNote';
 import { Player } from '../lib/player';
 import { Store } from '../lib/store';
 
-export type Mode = 'cut' | 'frame' | 'graphic' | 'note';
+export type Mode = 'cut' | 'frame' | 'graphic' | 'note' | 'music';
 export type Tool = 'arrow' | 'ellipse' | 'pencil' | 'text';
 
 interface EditorState { history: History<Project>; mode: Mode; tool: Tool; pieceId: string | null; graphicId: string | null; /** Clip time the frame counter starts from. */ countFrom: number | null }
@@ -30,9 +30,12 @@ export class EditorSession extends Store<EditorState> {
     this.media = clip.media;
     this.saved = clip.project;
     this.player = new Player(() => this.project);
+    this.player.setMusic(this.musicUrl());
   }
 
   get project(): Project { return this.get().history.present; }
+
+  private musicUrl = () => { const { id, music } = this.project; return music && `clip://${music.own ? id : 'music'}/${music.file}`; };
 
   apply(command: edit.Command, gesture: string | null = null): boolean {
     const before = this.project;
@@ -49,6 +52,7 @@ export class EditorSession extends Store<EditorState> {
     this.set({ history });
     if (!history.present.pieces.some((p) => p.id === this.get().pieceId)) this.set({ pieceId: null });
     if (!this.graphic()) this.set({ graphicId: null });
+    this.player.setMusic(this.musicUrl());
     if (piecesChanged && !history.gesture) this.player.refresh();
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.flush().catch((error) => this.onProblem(messageOf(error))), SAVE_DELAY);
@@ -153,6 +157,13 @@ export class EditorSession extends Store<EditorState> {
   addShape(shape: Shape): void {
     if (this.get().mode === 'graphic') this.editGraphic((id) => edit.addShape(id, shape), null, true);
     else this.editNote((id) => edit.addShape(id, shape));
+  }
+
+  /** Null asks for a file. */
+  async importMusic(dropped: string | null): Promise<void> {
+    this.player.pause();
+    const music = await call('music:import', this.project.id, dropped);
+    if (music) { this.apply(edit.setMusic(music)); this.setMode('music'); }
   }
 
   seconds = (withNotes: boolean, withCover = false) => clipLength(this.project) + (withNotes ? holdLength(this.project) : 0) + (withCover ? COVER_SECONDS : 0);

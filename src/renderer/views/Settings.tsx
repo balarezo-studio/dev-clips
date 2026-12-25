@@ -55,7 +55,7 @@ export function SettingsView({ app }: { app: App }) {
           <div className="panel settings">
             <h2>About</h2>
             <div className="row"><div className="grow"><b>{info.name} {info.version}</b><small>by Balarezo Studio · Made by Diego Balarezo</small></div><Button onClick={() => void call('open:logs')}>Open log</Button></div>
-            <small>Video tools by the FFmpeg project (LGPL 3). H.264 fallback: OpenH264 by Cisco (BSD). Licenses are in the program folder.</small>
+            <small>Video tools by the FFmpeg project (LGPL 3). H.264 fallback: OpenH264 by Cisco (BSD). The songs are CC0. Licenses and the page of each song are in the program folder.</small>
           </div>
         </main>
       </div>

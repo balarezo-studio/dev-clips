@@ -51,7 +51,13 @@ export class Exporter {
 
     writeFileSync(join(work, 'graph.txt'), graph.filter);
     request.overlays.forEach((png, i) => writeFileSync(join(work, `note-${i}.png`), Buffer.from(png)));
-    const inputs = [join(dir, project.source.video), ...(request.sound.voice && project.source.mic ? [join(dir, project.source.mic)] : []), ...request.overlays.map((_, i) => join(work, `note-${i}.png`))];
+    const music = request.sound.music ? this.library.musicPath(project) : null;
+    const inputs = [
+      '-i', join(dir, project.source.video),
+      ...(request.sound.voice && project.source.mic ? ['-i', join(dir, project.source.mic)] : []),
+      ...(music ? ['-stream_loop', '-1', '-i', music] : []),
+      ...request.overlays.flatMap((_, i) => ['-i', join(work, `note-${i}.png`)]),
+    ];
     const output = join(work, 'clip.mp4');
 
     let videoKbps = encoding.videoKbps;
@@ -63,7 +69,7 @@ export class Exporter {
       this.report({ task: 'export', ratio: 0, secondsLeft: null, step });
       try {
         await this.ffmpeg.run([
-          ...inputs.flatMap((file) => ['-i', file]),
+          ...inputs,
           '-/filter_complex', join(work, 'graph.txt'), '-map', '[v]', ...(graph.hasSound ? ['-map', '[a]', '-c:a', 'aac', '-b:a', `${encoding.audioKbps}k`] : []),
           ...encoder.args(videoKbps, fps), '-g', String(fps * 2), '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
           '-t', graph.seconds.toFixed(3), '-movflags', '+faststart', output,

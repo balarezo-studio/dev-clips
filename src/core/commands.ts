@@ -2,7 +2,7 @@
  * Every edit is a pure function Project -> Project. An edit that does not apply returns the same object,
  * so the history can tell that nothing changed. A new feature is a new command here.
  */
-import { clampFraming, FULL_PICTURE, MAX_HOLD, MIN_GRAPHIC, MIN_HOLD, type ClipInfo, type Framing, type Graphic, type Markup, type Note, type Piece, type Point, type Project, type Shape } from './model';
+import { clampFraming, FULL_PICTURE, MAX_HOLD, MIN_GRAPHIC, MIN_HOLD, type ClipInfo, type Framing, type Graphic, type Markup, type Music, type Note, type Piece, type Point, type Project, type Shape } from './model';
 import { clipLength, locate, snapToFrame, sourceSpan, type Span } from './timeline';
 
 export type Command = (project: Project) => Project;
@@ -105,6 +105,11 @@ export const setTag = (id: string, tag: Note['tag']): Command => (project) => ma
 export const setSeverity = (id: string, severity: Note['severity']): Command => (project) => mapNote(project, id, (n) => ({ ...n, severity }));
 
 export const setInfo = (change: Partial<ClipInfo>): Command => (project) => ({ ...project, info: { ...project.info, ...change } });
+
+export const setMusic = (music: Music | null): Command => (project) => ({ ...project, music });
+
+export const setMusicVolume = (volume: number): Command => (project) =>
+  project.music ? { ...project, music: { ...project.music, volume: Math.min(1, Math.max(0, volume)) } } : project;
 
 export const deleteNote = (id: string): Command => (project) =>
   project.notes.some((n) => n.id === id) ? { ...project, notes: project.notes.filter((n) => n.id !== id) } : project;

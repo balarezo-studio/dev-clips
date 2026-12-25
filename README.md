@@ -16,20 +16,21 @@ A free Windows app for game developers by **Balarezo Studio**: record your game,
 - **Record** a window or a full screen, with the computer sound and, if you want, your voice on its own track.
 - **Save the last 30 or 60 seconds** with one key, for the bug that already happened.
 - **Cut** pieces out of the middle. The rest closes up by itself.
-- **Frame** each piece on its own: show the full picture in one and zoom in on a hand in the next.
+- **Zoom** each piece on its own: show the full picture in one and zoom in on a hand in the next.
 - **Graphics** over the video while it plays: an arrow, a circle, a drawing or a text. Each one is a block under the video strip: drag it to move it, or an end to stretch it.
 - **Note:** the same drawings, but the video stops on that frame for the seconds you choose, 2 or more, so people can read it.
+- **Music:** nine complete songs in the app, or your own audio, imported or dropped on the window. It repeats, keeps going during a note and fades out at the end.
 - **Tags for QA:** Bug (high, medium, low), Animation, Art, Design, Audio. Save every note as a **PDF list** with its picture.
 - **Clip info:** project, build, who recorded it, computer, resolution and date, on an optional cover.
 - **Frame counter** to measure an attack or a jump.
-- **Export** in five sizes, from Extra light (always under 10 MB) to Extra high. The file is copied, ready for Ctrl+V.
+- **Export** in five sizes, from Extra light (always under 10 MB) to Extra high. The file is copied, ready for Ctrl+V. **No sound** exports only the picture.
 
 Everything stays on your computer. There is no account, no upload and no tracking.
 
 ## Keys
 | While you record | | In the editor | |
 |---|---|---|---|
-| Mark a moment, or save the last seconds | `F9` | Cut, Frame, Graphics, Note | `C` `F` `G` `N` |
+| Mark a moment, or save the last seconds | `F9` | Cut, Zoom, Graphics, Note, Music | `C` `Z` `G` `N` `M` |
 | Mute the microphone | `F8` | Cut at the white line | `C` again |
 | Stop | `F10` | Delete the piece, graphic or note | `Del` |
 | | | Undo, redo | `Ctrl+Z` `Ctrl+Y` |

@@ -34,6 +34,8 @@ const ffmpegPath = () => {
   return app.isPackaged ? join(process.resourcesPath, 'ffmpeg', file) : join(app.getAppPath(), 'vendor', process.platform, file);
 };
 
+const songsFolder = () => join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'music');
+
 function start(): void {
   openLog(join(app.getPath('userData'), 'logs'));
   log('info', `${APP_NAME} ${APP_VERSION}, ${process.platform} ${process.getSystemVersion()}`);
@@ -44,7 +46,7 @@ function start(): void {
   const settings = new SettingsStore(join(app.getPath('userData'), 'settings.json'));
   const ffmpeg = new Ffmpeg(ffmpegPath());
   const encoders = new EncoderList(ffmpeg, process.platform);
-  const library = new Library(join(testFolder ?? app.getPath('videos'), APP_NAME), ffmpeg, encoders, async () => ({ ...settings.get().info, computer: await describeComputer() }));
+  const library = new Library(join(testFolder ?? app.getPath('videos'), APP_NAME), ffmpeg, encoders, songsFolder(), async () => ({ ...settings.get().info, computer: await describeComputer() }));
 
   let main: BrowserWindow | null = null;
   let bar: BrowserWindow | null = null;
@@ -111,6 +113,11 @@ function start(): void {
       const file = testFile || (await dialog.showOpenDialog(main!, { title: 'Open a video', properties: ['openFile'], filters: [{ name: 'Videos', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', 'wmv'] }] })).filePaths[0];
       if (!file) return null;
       return library.import(file, (ratio, secondsLeft) => send(main, 'progress', { task: 'import', ratio, secondsLeft, step: 'Opening the video' }));
+    },
+    'music:import': async (id, dropped) => {
+      const testFile = testFolder && process.env['CLIP_TEST_MUSIC'];
+      const file = dropped ?? (testFile || (await dialog.showOpenDialog(main!, { title: 'Import audio', properties: ['openFile'], filters: [{ name: 'Audio', extensions: ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus', 'wma'] }, { name: 'Sound of a video', extensions: ['mp4', 'mov', 'mkv', 'webm'] }] })).filePaths[0]);
+      return file ? library.importMusic(id, file) : null;
     },
     'export:start': async (request) => { try { return await exporter.run(request); } finally { main?.setProgressBar(-1); } },
     'export:cancel': () => exporter.cancel(),

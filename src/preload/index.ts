@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { Bridge, Result } from '@shared/api';
 
 const bridge: Bridge = {
@@ -13,6 +13,7 @@ const bridge: Bridge = {
     return () => ipcRenderer.off(channel, handler);
   },
   signal: (channel, value) => ipcRenderer.send(channel, value),
+  pathOf: (file) => webUtils.getPathForFile(file),
 };
 
 contextBridge.exposeInMainWorld('bridge', bridge);

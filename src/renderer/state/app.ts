@@ -1,4 +1,5 @@
 /** What the whole app knows: the current view, settings, clips, progress and the last problem. */
+import type { ExportSound } from '@core/exportPlan';
 import type { LevelId } from '@core/quality';
 import type { AppInfo, BarState, CaptureSource, ClipSummary, ExportResult, Progress, Settings } from '@shared/api';
 import { call, messageOf, on } from '../lib/bridge';
@@ -78,6 +79,12 @@ export class App extends Store<AppState> {
   remove = (id: string) => this.attempt(async () => { await call('clips:delete', id); await this.refreshClips(); });
   rename = (id: string, name: string) => this.attempt(async () => { await call('clips:rename', id, name); await this.refreshClips(); });
 
+  /** Null asks for a file. */
+  addMusic = (dropped: string | null) => this.attempt(async () => {
+    this.set({ progress: { task: 'import', ratio: 0, secondsLeft: null, step: 'Opening the audio' } });
+    try { await this.get().editor?.importMusic(dropped); } finally { this.set({ progress: null }); }
+  });
+
   noteList = () => this.attempt(async () => {
     const { editor } = this.get();
     if (!editor) return;
@@ -90,7 +97,7 @@ export class App extends Store<AppState> {
     } finally { this.set({ progress: null }); }
   });
 
-  export = (level: LevelId, sound: { computer: boolean; voice: boolean }, notes: boolean, cover: boolean) => this.attempt(async () => {
+  export = (level: LevelId, sound: ExportSound, notes: boolean, cover: boolean) => this.attempt(async () => {
     const { editor } = this.get();
     if (!editor) return;
     this.set({ progress: { task: 'export', ratio: 0, secondsLeft: null, step: 'Preparing' } });

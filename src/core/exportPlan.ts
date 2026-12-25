@@ -1,11 +1,12 @@
 /** Turns a project into an FFmpeg filter graph. Text in, text out: nothing here runs FFmpeg. */
 import { framingRect, type Framing, type Project } from './model';
+import { FADE_SECONDS } from './music';
 import { notesInPiece } from './timeline';
 
 /** Title card at the start, with the clip info. */
 export const COVER_SECONDS = 2;
 
-export interface ExportSound { computer: boolean; voice: boolean }
+export interface ExportSound { computer: boolean; voice: boolean; music: boolean }
 
 export type Segment =
   | { kind: 'play'; from: number; to: number; framing: Framing; graphicIds: string[] }
@@ -53,7 +54,7 @@ export interface Graph {
   filter: string;
   hasSound: boolean;
   seconds: number;
-  /** Pictures in input order. The caller adds one per entry after the video (and the voice, when used). */
+  /** Pictures in input order. The caller adds one per entry after the video, the voice and the music, when those are used. */
   overlays: ({ kind: 'cover' } | { kind: 'drawing'; graphicIds: string[]; noteId: string | null; framing: Framing })[];
 }
 
@@ -66,8 +67,11 @@ export function buildGraph({ project, width, height, fps, sound, withNotes, with
   const fromVideo = list.flatMap((s, i) => (s.kind === 'cover' ? [] : [`[s${i}]`]));
   const useComputer = sound.computer && source.hasSound;
   const useVoice = sound.voice && source.mic !== null;
-  const hasSound = useComputer || useVoice;
-  const firstOverlay = useVoice ? 2 : 1;
+  const useMusic = sound.music && project.music !== null;
+  const clipSound = useComputer || useVoice;
+  const musicInput = useVoice ? 2 : 1;
+  const firstOverlay = musicInput + (useMusic ? 1 : 0);
+  const seconds = list.reduce((sum, s) => sum + segmentFrames(s), 0) / fps;
   const lines: string[] = [];
   const overlays: Graph['overlays'] = [];
   const names = (prefix: string) => list.map((_, i) => `[${prefix}${i}]`).join('');
@@ -97,7 +101,12 @@ export function buildGraph({ project, width, height, fps, sound, withNotes, with
     lines.push(`${trim}[h${i}]`, `[h${i}][${input}:v]overlay=format=auto,format=yuv420p${held ? `,tpad=stop_mode=clone:stop=${segment.frames - 1}` : ''}[v${i}]`);
   });
 
-  if (hasSound) {
+  if (useMusic) {
+    // The input repeats for ever; it is cut here.
+    const fade = Math.min(FADE_SECONDS, seconds / 2);
+    lines.push(`[${musicInput}:a]aresample=${RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=end=${seconds.toFixed(6)},asetpts=PTS-STARTPTS,volume=${project.music!.volume.toFixed(3)},afade=t=out:st=${(seconds - fade).toFixed(3)}:d=${fade.toFixed(3)}${clipSound ? '[music]' : '[a]'}`);
+  }
+  if (clipSound) {
     const tidy = `aresample=${RATE}:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${(source.duration + 1).toFixed(3)}`;
     if (useComputer) lines.push(`[0:a]${tidy}[computer]`);
     if (useVoice) lines.push(`[1:a]${tidy}[voice]`);
@@ -110,10 +119,11 @@ export function buildGraph({ project, width, height, fps, sound, withNotes, with
         ? `[m${i}]atrim=start=${(segment.from / fps).toFixed(6)}:end=${(segment.to / fps).toFixed(6)},asetpts=PTS-STARTPTS[a${i}]`
         : `anullsrc=r=${RATE}:cl=stereo:d=${(segment.frames / fps).toFixed(6)},aformat=sample_fmts=fltp[a${i}]`);
     });
-    lines.push(`${list.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${list.length}:v=1:a=1[v][a]`);
+    lines.push(`${list.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${list.length}:v=1:a=1[v]${useMusic ? '[clip]' : '[a]'}`);
+    if (useMusic) lines.push('[clip][music]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95:level=0[a]');
   } else {
     lines.push(`${names('v')}concat=n=${list.length}:v=1:a=0[v]`);
   }
 
-  return { filter: lines.join(';\n'), hasSound, seconds: list.reduce((sum, s) => sum + segmentFrames(s), 0) / fps, overlays };
+  return { filter: lines.join(';\n'), hasSound: clipSound || useMusic, seconds, overlays };
 }

@@ -77,7 +77,7 @@ try {
   await shot('3-cut');
   await page.keyboard.press('Delete');
 
-  await page.keyboard.press('f');
+  await page.keyboard.press('z');
   await page.mouse.click(...await at('strip', 0.62, 0.6));
   await drag('stage', [0.99, 0.99], [0.62, 0.62]);
   await drag('frame-box', [0.5, 0.5], [0.84, 0.68]);
@@ -105,15 +105,19 @@ try {
   await button('Animation').click();
   await shot('6-note');
 
+  await page.keyboard.press('m');
+  await page.getByRole('button', { name: /^Epic/ }).click();
+  await shot('7-music');
+
   await button('Clip info').click();
   await page.getByLabel('Project').fill('MyGame'); await page.getByLabel('Build').fill('0.4.2');
   await button('Done').click();
   await button('Export').click();
   await page.waitForTimeout(800);
-  await shot('7-export');
+  await shot('8-export');
   await button('Export and copy').click();
   await page.locator('.done').waitFor({ timeout: 170_000 });
-  await shot('8-copied');
+  await shot('9-copied');
   const exported = join(work, 'Dev Clips');
   copyFileSync(join(exported, readdirSync(exported).find((f) => f.endsWith('.mp4'))), join(folder, 'example.mp4'));
 } catch (error) {

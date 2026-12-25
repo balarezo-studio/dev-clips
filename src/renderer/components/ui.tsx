@@ -3,6 +3,7 @@ import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode
 const ICONS = {
   rec: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>', lib: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/>', set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   cut: '<circle cx="6" cy="7" r="2.5"/><circle cx="6" cy="17" r="2.5"/><path d="M8 8.5L20 17M8 15.5L20 7"/>', frame: '<path d="M7 2v15h15M2 7h15v15"/>', note: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', pencil: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  silent: '<path d="M4 9.5h4L13 5v14l-5-4.5H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>', music: '<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
   graphic: '<rect x="3.5" y="10.5" width="10" height="10" rx="2"/><circle cx="15.5" cy="8.5" r="5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M5 19L19 5M10 5h9v9"/>', ellipse: '<circle cx="12" cy="12" r="8"/>', text: '<path d="M5 6V5h14v1M12 5v14M9 19h6"/>', play: '<path d="M7 5l12 7-12 7z" fill="currentColor"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="3.5"/>',
   previous: '<path d="M15 5l-8 7 8 7z" fill="currentColor"/>', next: '<path d="M9 5l8 7-8 7z" fill="currentColor"/>', undo: '<path d="M9 7L4 12l5 5M4 12h10a5 5 0 010 10"/>', ok: '<path d="M5 13l5 5L20 7"/>', trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
@@ -24,16 +25,17 @@ export const AppIcon = () => (
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { icon?: IconName; primary?: boolean; danger?: boolean };
 export const Button = ({ icon, primary, danger, className = '', children, ...rest }: ButtonProps) => (
-  <button type="button" className={`button ${primary ? 'primary' : ''} ${danger ? 'danger' : ''} ${children ? '' : 'only-icon'} ${className}`} {...rest}>{icon && <Icon name={icon} />}{children && <span>{children}</span>}</button>
+  // A button without words says what it does when the mouse is over it.
+  <button type="button" title={children ? undefined : rest['aria-label']} className={`button ${primary ? 'primary' : ''} ${danger ? 'danger' : ''} ${children ? '' : 'only-icon'} ${className}`} {...rest}>{icon && <Icon name={icon} />}{children && <span>{children}</span>}</button>
 );
 
 export const Key = ({ children }: Kids) => <kbd>{children}</kbd>;
 
-export function Segmented<T extends string | number>({ label, value, options, onChange, className = '' }: { label: string; value: T; options: { value: T; icon?: IconName; text?: string; name?: string; shortcut?: string }[]; onChange: (v: T) => void; className?: string }) {
+export function Segmented<T extends string | number>({ label, value, options, onChange, className = '' }: { label: string; value: T; options: { value: T; icon?: IconName; text?: string; name?: string; shortcut?: string; hint?: string }[]; onChange: (v: T) => void; className?: string }) {
   return (
     <div className={`segmented ${className}`} role="radiogroup" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} aria-label={o.name ?? o.text} title={o.name} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} aria-label={o.name ?? o.text} title={o.hint ?? o.name} onClick={() => onChange(o.value)}>
           {o.icon && <Icon name={o.icon} size={className === 'small' ? 15 : 18} />}{o.text && <span>{o.text}</span>}{o.shortcut && <Key>{o.shortcut}</Key>}
         </button>
       ))}

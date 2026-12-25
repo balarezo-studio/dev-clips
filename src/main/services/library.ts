@@ -1,8 +1,9 @@
 /** Clips on disk: one folder per clip with project.json, the video, the voice and the small pictures. */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { createProject, upgrade, type ClipInfo, type Project, type Source } from '@core/model';
+import { createProject, upgrade, type ClipInfo, type Music, type Project, type Source } from '@core/model';
 import { rename } from '@core/commands';
+import { DEFAULT_VOLUME, isSongFile } from '@core/music';
 import { clipLength } from '@core/timeline';
 import type { ClipSummary, OpenedClip, RecordingInfo } from '@shared/api';
 import { UserError } from '../errors';
@@ -12,7 +13,7 @@ import { log } from './log';
 import { writeJson } from './settings';
 
 const ID = /^[a-z0-9-]{8,40}$/;
-const MEDIA = /^(video\.(mp4|webm)|mic\.webm|strip-\d{3}\.jpg)$/;
+const MEDIA = /^(video\.(mp4|webm)|mic\.webm|music-\d{1,4}\.ogg|strip-\d{3}\.jpg)$/;
 const PLAYABLE = { video: ['h264', 'vp8', 'vp9', 'av1'], audio: ['aac', 'mp3', 'opus', 'vorbis', 'flac'], pixels: ['yuv420p', 'yuvj420p'] };
 
 interface PendingRecording { name: string; createdAt: string; marks: number[]; info: RecordingInfo }
@@ -20,7 +21,7 @@ interface PendingRecording { name: string; createdAt: string; marks: number[]; i
 export class Library {
   private readonly root: string;
 
-  constructor(readonly folder: string, private readonly ffmpeg: Ffmpeg, private readonly encoders: EncoderList, private readonly info: () => Promise<Partial<ClipInfo>>) {
+  constructor(readonly folder: string, private readonly ffmpeg: Ffmpeg, private readonly encoders: EncoderList, private readonly songs: string, private readonly info: () => Promise<Partial<ClipInfo>>) {
     this.root = join(folder, 'Library');
     mkdirSync(this.root, { recursive: true });
   }
@@ -32,7 +33,35 @@ export class Library {
   }
 
   mediaPath(id: string, name: string): string | null {
+    if (id === 'music') return isSongFile(name) ? join(this.songs, name) : null;
     return ID.test(id) && MEDIA.test(name) ? join(this.root, id, name) : null;
+  }
+
+  /** The name comes from a window, so it is checked like any other. */
+  musicPath({ id, music }: Project): string | null {
+    if (!music) return null;
+    const path = this.mediaPath(music.own ? id : 'music', music.file);
+    if (!path || !existsSync(path)) throw new UserError('The music of this clip could not be found. Choose it again.');
+    return path;
+  }
+
+  /** Any file with sound, also a video. It is copied, so moving the original changes nothing. */
+  async importMusic(id: string, file: string): Promise<Music> {
+    const dir = this.dir(id);
+    const media = await this.ffmpeg.probe(file);
+    if (!media.audioCodec) throw new UserError('This file has no sound that can be used. Try MP3, WAV, OGG, FLAC or M4A.');
+    const used = readdirSync(dir).map((f) => Number(/^music-(\d+)\.ogg$/.exec(f)?.[1] ?? 0));
+    const name = `music-${Math.max(0, ...used) + 1}.ogg`;
+    try {
+      await this.ffmpeg.run(['-i', file, '-map', '0:a:0', '-map_metadata', '-1', '-ac', '2', '-ar', '48000', '-c:a', 'libopus', '-b:a', '160k', join(dir, name)]);
+      const { seconds } = await this.ffmpeg.probe(join(dir, name));
+      if (!seconds) throw new Error('Empty sound');
+      return { file: name, own: true, title: basename(file, extname(file)).slice(0, 80), seconds, volume: DEFAULT_VOLUME };
+    } catch (error) {
+      rmSync(join(dir, name), { force: true });
+      log('error', `Music import failed: ${file}`, error);
+      throw new UserError('This audio could not be opened. Try another format, such as MP3 or WAV.');
+    }
   }
 
   newFolder(): string {

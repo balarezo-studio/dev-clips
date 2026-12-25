@@ -66,6 +66,17 @@ export interface Source {
 export interface ClipInfo { project: string; build: string; author: string; computer: string }
 export const EMPTY_INFO: ClipInfo = { project: '', build: '', author: '', computer: '' };
 
+/** One song for the whole clip. It starts with the clip, repeats if it is short, and goes on while a note holds the picture. */
+export interface Music {
+  /** In the folder of the clip when it is the person's own, or in the songs of the app. */
+  file: string;
+  own: boolean;
+  title: string;
+  seconds: number;
+  /** 0..1 */
+  volume: number;
+}
+
 export interface Project {
   version: 1;
   id: string;
@@ -76,6 +87,7 @@ export interface Project {
   pieces: Piece[];
   graphics: Graphic[];
   notes: Note[];
+  music: Music | null;
   /** Moments marked while recording, in seconds. */
   marks: number[];
 }
@@ -107,6 +119,7 @@ export function createProject(init: { id: string; name: string; createdAt: strin
     pieces: [{ id: 'p1', start: 0, end: init.source.duration, framing: FULL_PICTURE }],
     graphics: [],
     notes: [],
+    music: null,
     marks: (init.marks ?? []).filter((t) => t >= 0 && t <= init.source.duration),
   };
 }
@@ -116,5 +129,6 @@ export const upgrade = (saved: Project): Project => ({
   ...saved,
   info: { ...EMPTY_INFO, ...saved.info },
   graphics: saved.graphics ?? [],
+  music: saved.music ?? null,
   notes: saved.notes.map((n) => ({ ...n, hold: Math.max(MIN_HOLD, n.hold), tag: n.tag ?? null, severity: n.severity ?? 'medium' })),
 });
