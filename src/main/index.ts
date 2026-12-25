@@ -22,6 +22,9 @@ else app.setPath('userData', join(app.getPath('appData'), APP_ID));
 
 registerScheme();
 // Everything runs on this computer: no background downloads.
+// Nothing here needs the internet. With no names to resolve, no part of Chromium can go online either.
+app.commandLine.appendSwitch('no-proxy-server');
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
 app.commandLine.appendSwitch('disable-component-update');
 app.commandLine.appendSwitch('disable-background-networking');
 app.setAppUserModelId(APP_ID);
@@ -68,6 +71,7 @@ function start(): void {
   nativeTheme.on('updated', () => refreshCaptionButtons(main));
   serveMedia(library);
 
+  session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setPermissionRequestHandler((_, permission, allow) => allow(permission === 'media' || permission === 'display-capture'));
   session.defaultSession.setPermissionCheckHandler((_, permission) => permission === 'media');
   session.defaultSession.setDisplayMediaRequestHandler((request, answer) => {

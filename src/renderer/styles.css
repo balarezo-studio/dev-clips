@@ -130,4 +130,4 @@ body.bar { --text: #f5f5f7; --field: rgba(255, 255, 255, .10); --line: rgba(255,
 .info-dialog { margin: auto; width: 440px; max-width: 92vw; color: var(--text); background: var(--menu); gap: 14px; } .info-dialog::backdrop { background: rgba(12, 10, 16, .5); } .info-dialog label { display: grid; gap: 4px; } .info-dialog input { height: 36px; padding: 0 14px; border-radius: 12px; background: var(--field); width: 100%; }
 .info-dialog dl { display: flex; gap: 28px; } dt { color: var(--muted); font-size: 12.5px; } .notice { border-color: var(--good); }
 .frames { margin-left: 14px; } .count { margin-left: 8px; height: 30px; padding: 0 14px; font-size: 13px; font-weight: 500; } .segmented.severity { align-self: flex-start; } .segmented.severity button, .segmented.holds button { height: 28px; } .side-panel .tags { margin-top: -4px; }
-.pair { gap: 8px; } .pair .button { flex: 1; padding: 0 6px; }
+.pair { gap: 8px; flex-wrap: wrap; } .pair .button { flex: 1 0 auto; padding: 0 10px; }
